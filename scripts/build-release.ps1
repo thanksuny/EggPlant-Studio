@@ -24,6 +24,6 @@ $lines = foreach ($file in $files) {
 $checksums = Join-Path $bundle 'SHA256SUMS'
 [System.IO.File]::WriteAllLines($checksums, $lines)
 if ($env:EGGPLANT_RELEASE_KEY) {
-    ssh-keygen -Y sign -f $env:EGGPLANT_RELEASE_KEY -n eggplant-runtime $checksums
+    'y' | ssh-keygen -Y sign -f $env:EGGPLANT_RELEASE_KEY -n eggplant-runtime $checksums
 }
 Write-Output "Release artifacts: $bundle"
