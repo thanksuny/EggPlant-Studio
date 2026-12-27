@@ -3,8 +3,8 @@
   "python": "3.11",
   "uv": {
     "version": "0.13.9",
-    "url": "https://github.com/OWNER/REPO/releases/download/v0.1.0/eggplant-uv-0.13.9-windows.zip",
-    "mirror": "https://github.com/OWNER/REPO/releases/download/v0.1.0/eggplant-uv-0.13.9-windows.zip",
+    "url": "https://github.com/thanksuny/EggPlant-Studio/releases/download/v0.1.0/eggplant-uv-0.13.9-windows.zip",
+    "mirror": "https://github.com/thanksuny/EggPlant-Studio/releases/download/v0.1.0/eggplant-uv-0.13.9-windows.zip",
     "sha256": "1dfed363ebf84cca0eb4112f89f568f5000ffbe458c793d4a84faa81718adf7b"
   }
 }
