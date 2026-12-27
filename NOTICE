@@ -1,0 +1,8 @@
+EggPlant Studio contains code derived from MiniMind.
+
+MiniMind
+Copyright jingyaogong and MiniMind contributors
+https://github.com/jingyaogong/minimind
+Licensed under Apache License 2.0.
+
+External runtime components, including Python, PyTorch, and tokenizers, retain their original licenses. They are distributed according to the runtime manifest and are not relicensed as part of EggPlant Studio.

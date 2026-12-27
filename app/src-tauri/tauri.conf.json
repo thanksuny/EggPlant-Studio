@@ -1,0 +1,31 @@
+{
+  "productName": "EggPlant",
+  "version": "0.1.0",
+  "identifier": "com.eggplant.studio",
+  "build": {
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "EggPlant",
+        "width": 900,
+        "height": 650,
+        "minWidth": 640,
+        "minHeight": 480
+      }
+    ]
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "resources": {
+      "../../runtime": "runtime/",
+      "../../manifests": "manifests/",
+      "../../agent/target/release/eggplant-agent.exe": "eggplant-agent.exe",
+      "../../kernels/ternary_avx2.dll": "kernels/ternary_avx2.dll"
+    },
+    "icon": ["../icons/icon.ico", "../icons/icon.png"]
+  }
+}

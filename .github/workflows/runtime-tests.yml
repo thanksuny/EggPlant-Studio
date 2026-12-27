@@ -1,0 +1,30 @@
+name: runtime-tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  windows-cpu:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install locked runtime
+        run: python -m pip install --no-deps -r runtime/requirements-lock.txt
+      - name: Run runtime smoke test
+        run: python tests/test_runtime_smoke.py
+        env:
+          PYTHONUTF8: '1'
+          OMP_NUM_THREADS: '2'
+          MKL_NUM_THREADS: '2'
+      - name: Run checkpoint recovery test
+        run: python tests/test_recovery.py
+      - name: Run SFT smoke test
+        run: python tests/test_sft_smoke.py
+      - name: Run automatic pipeline test
+        run: python tests/test_pipeline_smoke.py
+      - name: Run signed component downloader test
+        run: python tests/test_downloader.py

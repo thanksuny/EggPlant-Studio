@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EggPlant</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside>
+    <h1>EggPlant</h1>
+    <button class="nav active" data-page="chat">对话</button>
+    <button class="nav" data-page="data">语料</button>
+    <button class="nav" data-page="tasks">任务</button>
+    <button class="nav" data-page="settings">设置</button>
+  </aside>
+  <main>
+    <section id="chat" class="page">
+      <h2>我的小模型</h2>
+      <div id="messages" class="messages"><div class="assistant">添加语料并开始训练后，就可以在这里对话。</div></div>
+      <form id="chat-form" class="chat-form">
+        <input id="prompt" placeholder="输入消息" autocomplete="off">
+        <button id="send" type="submit">发送</button>
+      </form>
+    </section>
+    <section id="data" class="page hidden">
+      <h2>添加语料</h2>
+      <div id="drop-zone" class="drop-zone">
+        <strong>把 JSONL 语料拖到这里</strong>
+        <p>程序会自动识别文本和对话，并完成训练、微调与打包。</p>
+        <div id="files">尚未添加文件</div>
+      </div>
+      <button id="start" class="primary" disabled>开始</button>
+    </section>
+    <section id="tasks" class="page hidden">
+      <h2>训练任务</h2>
+      <div class="card">
+        <div id="task-state">尚未开始</div>
+        <div class="progress"><div id="task-progress"></div></div>
+        <p id="task-message">添加语料后，程序会自动完成其余步骤。</p>
+        <p>进度会自动保存，关闭窗口不会中断任务。</p>
+        <button id="stop">保存并停止</button>
+        <button id="background">转到后台</button>
+      </div>
+    </section>
+    <section id="settings" class="page hidden">
+      <h2>设置</h2>
+      <div class="card">
+        <label>工作目录<input id="work"></label>
+        <details>
+          <summary>高级</summary>
+          <label>训练线程<input id="threads" type="number" min="1" max="8" value="2"></label>
+          <label>项目目录<input id="project"></label>
+          <label>Python<input id="python"></label>
+          <label>Agent<input id="agent"></label>
+        </details>
+      </div>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

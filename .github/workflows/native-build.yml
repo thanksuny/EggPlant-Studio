@@ -1,0 +1,36 @@
+name: native-build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install runtime
+        run: python -m pip install --no-deps -r runtime/requirements-lock.txt
+      - name: Build native agent
+        run: cargo build --manifest-path agent/Cargo.toml
+      - name: Install Tauri CLI
+        run: npm ci
+        working-directory: app
+      - name: Build desktop application
+        run: npx tauri build --debug --no-bundle
+        working-directory: app
+      - name: Test native agent
+        run: python tests/test_agent.py
+        env:
+          EGGPLANT_AGENT: agent\target\debug\eggplant-agent.exe
+      - name: Test native recovery
+        run: python tests/test_agent_recovery.py
+        env:
+          EGGPLANT_AGENT: agent\target\debug\eggplant-agent.exe

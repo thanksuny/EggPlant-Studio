@@ -1,0 +1,17 @@
+.tools/
+.runtime-venv/
+.work/
+__pycache__/
+*.pyc
+*.tmp
+*.log
+artifacts/
+dist/
+!app/dist/
+!app/dist/*
+build/
+node_modules/
+target/
+app/src-tauri/gen/
+*.pdb
+kernels/*.lib

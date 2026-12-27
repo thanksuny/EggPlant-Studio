@@ -1,0 +1,166 @@
+{
+  "schema_version": 1,
+  "runtime_version": "0.1.0",
+  "release_ready": true,
+  "python": "3.11",
+  "platform": "windows-x86_64",
+  "requirements": [
+    "torch==2.6.0+cpu",
+    "tokenizers==0.22.2",
+    "filelock==4.6.1",
+    "fsspec==2025.3.0",
+    "jinja2==3.1.6",
+    "markupsafe==3.0.3",
+    "mpmath==1.3.0",
+    "networkx==3.6.1",
+    "sympy==1.13.1",
+    "typing-extensions==4.16.0"
+  ],
+  "components": {
+    "__init__.py": [
+      {
+        "path": "runtime/__init__.py",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ],
+    "bootstrap.ps1": [
+      {
+        "path": "runtime/bootstrap.ps1",
+        "bytes": 2463,
+        "sha256": "e2f5b1abecf1347c788cfd85ffcd5f384ab7384e8b5fe570b01b9f15b0a3223f"
+      }
+    ],
+    "data": [
+      {
+        "path": "runtime/data/__init__.py",
+        "bytes": 656,
+        "sha256": "eed4ee947b20a7f88e358d092dcc1fd2c0e4e573390a47c21ec86b34c9b75eaf"
+      },
+      {
+        "path": "runtime/data/binary_pretrain.py",
+        "bytes": 6727,
+        "sha256": "9b2957d62ae2259d1300f189f9aca40d933c1fa35c0455258d1a4b7fefd77e73"
+      },
+      {
+        "path": "runtime/data/binary_sft.py",
+        "bytes": 6961,
+        "sha256": "9f9d0d727ca59988af529f59dbed3ccb83f35972ca8221f5a7dfac09a4c91cba"
+      }
+    ],
+    "inference.py": [
+      {
+        "path": "runtime/inference.py",
+        "bytes": 1410,
+        "sha256": "a3456b19b5032b811c0dde155486fc39e2652e4622ea717ba9d22f8d25df0a3d"
+      }
+    ],
+    "inference_packed.py": [
+      {
+        "path": "runtime/inference_packed.py",
+        "bytes": 1385,
+        "sha256": "6bb89e98c02f2032553766ce90c45e2597f57de3710ff4b897bfda3a1d59d56b"
+      }
+    ],
+    "packed": [
+      {
+        "path": "runtime/packed/__init__.py",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "path": "runtime/packed/bitlinear.py",
+        "bytes": 2311,
+        "sha256": "b1f03731f445effb7173a8b6dd4ec3d4e20a5b0c6565755a2ae3a1da00a66808"
+      },
+      {
+        "path": "runtime/packed/export.py",
+        "bytes": 957,
+        "sha256": "9c7818726214ca591feb783b7ad65ee5a0e85bfd990ea769641eaee9e3b4679c"
+      },
+      {
+        "path": "runtime/packed/model.py",
+        "bytes": 20761,
+        "sha256": "a49d77c2d06c2654ab904bcc7349b4bc0a11aecd91a45c9f62915bac0fba7a72"
+      },
+      {
+        "path": "runtime/packed/shape.py",
+        "bytes": 632,
+        "sha256": "fbb11a3a1d45f773048edab079f009f2db2921ebd3982f140fd731aecd22dd8a"
+      }
+    ],
+    "pipeline.py": [
+      {
+        "path": "runtime/pipeline.py",
+        "bytes": 6520,
+        "sha256": "08397fbec895aa5d9804df19720b2945fda69413782f412610f50634256f50c5"
+      }
+    ],
+    "requirements-lock.txt": [
+      {
+        "path": "runtime/requirements-lock.txt",
+        "bytes": 226,
+        "sha256": "9267f9325fd7294c7e897f9cc17f3bdbc7d14bbab9b2175bded80d9a7c99ef16"
+      }
+    ],
+    "tokenizer": [
+      {
+        "path": "runtime/tokenizer/__init__.py",
+        "bytes": 83,
+        "sha256": "a8fdb1d184e85c031acea0a202fc8d637b5819bcd798e7027241b1b2faca29ce"
+      },
+      {
+        "path": "runtime/tokenizer/minimind_tokenizer.py",
+        "bytes": 4862,
+        "sha256": "eebedd3fef53b3f727aef6880e6b0e1dfb17ff3983b8a2f4f2df0b9eea5566f3"
+      },
+      {
+        "path": "runtime/tokenizer/tokenizer.json",
+        "bytes": 482372,
+        "sha256": "8bf5868abfc7ea919186b57e2b411adefe3b0922b53052c5839937e166b9d395"
+      },
+      {
+        "path": "runtime/tokenizer/tokenizer_config.json",
+        "bytes": 13642,
+        "sha256": "e42b762555734279158ca292431c831fa387c48c35d9b1b205f4fc6c83b79d34"
+      }
+    ],
+    "trainer": [
+      {
+        "path": "runtime/trainer/__init__.py",
+        "bytes": 108,
+        "sha256": "a5c4bc22b2ba1ef30ab3a21d883e51fb6f225d1ac102b29372058a7971301d8f"
+      },
+      {
+        "path": "runtime/trainer/bitlinear.py",
+        "bytes": 849,
+        "sha256": "25dad3562ee68773e3a9d807c8fe530dc729071a5b9bcf904a744b0d70e658ce"
+      },
+      {
+        "path": "runtime/trainer/checkpoint.py",
+        "bytes": 3981,
+        "sha256": "b2f3cab2c258a67eeeac76dc41027eb4b557cc46ca0e5349081945a00a59fad8"
+      },
+      {
+        "path": "runtime/trainer/model.py",
+        "bytes": 20783,
+        "sha256": "50918e81cce1b8d772938b24c2acf048075aed6ca7f37cd0d3e5df0de7e0f948"
+      },
+      {
+        "path": "runtime/trainer/train_pretrain.py",
+        "bytes": 5934,
+        "sha256": "da41671559e4199707ea45dc3bd3fc306e177eb4ad131f2f27d2c69f157c476c"
+      },
+      {
+        "path": "runtime/trainer/train_sft.py",
+        "bytes": 6208,
+        "sha256": "e6a6a85d8ad4e347411d077345dbaf4e938fd426481dbfda88ca2ce47a5a4edb"
+      },
+      {
+        "path": "runtime/trainer/utils.py",
+        "bytes": 3026,
+        "sha256": "9169a3e1c046a50e5a87631b62569434a54fc18f7ccf1186a23e335f5f3431ad"
+      }
+    ]
+  }
+}
