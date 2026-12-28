@@ -1,5 +1,6 @@
 import argparse
 import json
+import math
 import os
 import subprocess
 import sys
@@ -36,27 +37,48 @@ def main():
     parser.add_argument('--validation_every', type=int, default=0)
     parser.add_argument('--stop_file', default='')
     parser.add_argument('--qat', action='store_true')
+    parser.add_argument('--unified', action='store_true')
+    parser.add_argument('--general_pretrain_jsonl')
+    parser.add_argument('--general_sft_jsonl')
     args = parser.parse_args()
     work = Path(args.work_dir).resolve()
     work.mkdir(parents=True, exist_ok=True)
     state_path = work / 'pipeline.json'
     if not args.pretrain_jsonl and not args.documents:
         parser.error('Provide documents or pretrain JSONL')
+    if args.unified and (not args.general_pretrain_jsonl or not args.general_sft_jsonl):
+        parser.error('Unified training requires general pretrain and SFT JSONL')
+    if args.unified and args.qat:
+        parser.error('Unified training currently produces FP32 weights; use the standard pipeline for separate QAT')
+    if args.unified and (args.epochs < 1 or args.batch_size < 1):
+        parser.error('epochs and batch_size must be positive')
     inputs = {
         'pretrain': str(Path(args.pretrain_jsonl).resolve()) if args.pretrain_jsonl else None,
         'sft': str(Path(args.sft_jsonl).resolve()) if args.sft_jsonl else None,
         'documents': str(Path(args.documents).resolve()) if args.documents else None,
     }
+    if args.unified:
+        inputs.update({
+            'mode': 'unified',
+            'general_pretrain': str(Path(args.general_pretrain_jsonl).resolve()),
+            'general_sft': str(Path(args.general_sft_jsonl).resolve()),
+        })
     if state_path.exists():
         state = json.loads(state_path.read_text(encoding='utf-8'))
         if state['inputs'] != inputs:
             raise ValueError('Input data changed; choose a new work directory for a new training branch')
     else:
-        stage_names = ['pretrain-data', 'pretrain']
-        if inputs['sft']:
-            stage_names += ['sft-data', 'sft']
-            if args.qat and inputs['sft']:
-                stage_names += ['qat', 'pack']
+        if args.unified:
+            stage_names = ['general-pretrain-data', 'general-sft-data', 'pretrain-data']
+            if inputs['sft']:
+                stage_names.append('sft-data')
+            stage_names.append('unified')
+        else:
+            stage_names = ['pretrain-data', 'pretrain']
+            if inputs['sft']:
+                stage_names += ['sft-data', 'sft']
+                if args.qat and inputs['sft']:
+                    stage_names += ['qat', 'pack']
         state = {
             'format': 'eggplant-pipeline', 'version': 1, 'inputs': inputs,
             'stages': {name: 'pending' for name in stage_names},
@@ -86,6 +108,9 @@ def main():
         state['stages'][stage] = 'complete'
         atomic_state(state_path, state)
 
+    if args.unified:
+        prepare('general-pretrain-data', inputs['general_pretrain'], work / 'datasets' / 'general-pretrain', write_pretrain_dataset)
+        prepare('general-sft-data', inputs['general_sft'], work / 'datasets' / 'general-sft', write_sft_dataset)
     if inputs['documents']:
         if state['stages']['pretrain-data'] != 'complete':
             from runtime.ingest import ingest
@@ -99,11 +124,14 @@ def main():
     if inputs['sft']:
         prepare('sft-data', inputs['sft'], work / 'datasets' / 'sft', write_sft_dataset)
 
-    training_stages = ['pretrain']
-    if inputs['sft']:
-        training_stages.append('sft')
-        if args.qat:
-            training_stages.append('qat')
+    if args.unified:
+        training_stages = ['unified']
+    else:
+        training_stages = ['pretrain']
+        if inputs['sft']:
+            training_stages.append('sft')
+            if args.qat:
+                training_stages.append('qat')
 
     def run_stage(stage, module, data, output, checkpoints, extra):
         if state['stages'][stage] == 'complete':
@@ -133,6 +161,63 @@ def main():
         state['stages'][stage] = 'complete'
         atomic_state(state_path, state)
         return True
+
+    def run_unified():
+        artifact = work / 'artifacts' / 'unified_512.pth'
+        if state['stages']['unified'] == 'complete':
+            print(json.dumps({'status': 'complete', 'artifact': str(artifact)}, ensure_ascii=False), flush=True)
+            return True
+        user_pretrain = work / 'datasets' / 'pretrain'
+        user_sft = work / 'datasets' / 'sft'
+        manifest = json.loads((user_pretrain / 'manifest.json').read_text(encoding='utf-8'))
+        user_records = manifest['records']['train']
+        if inputs['sft']:
+            sft_manifest = json.loads((user_sft / 'manifest.json').read_text(encoding='utf-8'))
+            user_records += sft_manifest['records']['train']
+        steps = max(1, math.ceil(user_records * args.epochs / (0.8 * args.batch_size)))
+        checkpoints = work / 'checkpoints' / 'unified'
+        artifact.parent.mkdir(parents=True, exist_ok=True)
+        checkpoints.mkdir(parents=True, exist_ok=True)
+        command = [
+            sys.executable, '-m', 'runtime.trainer.train_unified',
+            '--general_lm', str(work / 'datasets' / 'general-pretrain'),
+            '--general_sft', str(work / 'datasets' / 'general-sft'),
+            '--user_lm', str(user_pretrain),
+            '--output_dir', str(artifact.parent), '--checkpoint_dir', str(checkpoints),
+            '--steps', str(steps), '--batch_size', str(args.batch_size),
+            '--num_threads', str(args.num_threads), '--loop_schedule', 'progressive',
+            '--progress_file', str(work / 'progress.json'), '--log_interval', '100',
+        ]
+        if inputs['sft']:
+            command += ['--user_sft', str(user_sft)]
+        if (checkpoints / 'latest.json').exists():
+            command.append('--resume')
+        if args.stop_file:
+            command += ['--stop_file', args.stop_file]
+        state['status'] = 'running'
+        state['stages']['unified'] = 'running'
+        state['training_plan'] = {
+            'steps': steps, 'batch_size': args.batch_size, 'samples': steps * args.batch_size,
+            'user_records_per_epoch': user_records, 'epochs': args.epochs,
+            'user_sample_ratio': 0.8, 'general_sample_ratio': 0.2,
+            'loop_schedule': 'progressive',
+        }
+        atomic_state(state_path, state)
+        subprocess.run(command, cwd=PROJECT, env=environment, check=True)
+        if args.stop_file and Path(args.stop_file).exists():
+            print(f'unified paused with a committed checkpoint', flush=True)
+            return False
+        state['stages']['unified'] = 'complete'
+        state['status'] = 'complete'
+        state['artifact'] = str(artifact)
+        atomic_state(state_path, state)
+        atomic_state(work / 'progress.json', {'stage': 'complete', 'overall_percent': 100.0, 'updated_at': time.time()})
+        print(json.dumps({'status': 'complete', 'artifact': str(artifact)}, ensure_ascii=False), flush=True)
+        return True
+
+    if args.unified:
+        run_unified()
+        return
 
     pretrain_output = work / 'artifacts' / 'pretrain_512.pth'
     if not run_stage('pretrain', 'runtime.trainer.train_pretrain', work / 'datasets' / 'pretrain', pretrain_output.parent, work / 'checkpoints' / 'pretrain', []):

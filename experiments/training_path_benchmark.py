@@ -119,8 +119,10 @@ def run_variant(work, sources, initial, name, schedule, sparse, steps, threads, 
         '--steps', str(steps), '--batch_size', '8', '--num_threads', str(threads),
         '--hidden_size', '512', '--num_hidden_layers', '8', '--num_loops', '2',
         '--from_weight', str(initial), '--loop_schedule', schedule,
-        '--save_interval', str(steps), '--log_interval', str(steps), '--seed', str(seed),
+        '--save_interval', str(min(40, steps)), '--log_interval', str(steps), '--seed', str(seed),
     ]
+    if (run / 'checkpoint' / 'latest.json').exists():
+        command.append('--resume')
     if sparse:
         command.append('--sparse_loss')
     environment = os.environ.copy()
