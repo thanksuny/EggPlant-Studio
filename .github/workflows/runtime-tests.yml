@@ -28,3 +28,5 @@ jobs:
         run: python tests/test_pipeline_smoke.py
       - name: Run signed component downloader test
         run: python tests/test_downloader.py
+      - name: Run tokenizer training test
+        run: python tests/test_tokenizer_training.py

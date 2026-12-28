@@ -55,6 +55,7 @@ class SkipBatchSampler(Sampler):
 
 def init_model(config, tokenizer_path, weight_path=None):
     tokenizer = MiniMindTokenizer(tokenizer_path)
+    config.vocab_size = tokenizer.vocab_size
     model = MiniMindForCausalLM(config)
     if weight_path:
         weights = torch.load(weight_path, map_location='cpu')

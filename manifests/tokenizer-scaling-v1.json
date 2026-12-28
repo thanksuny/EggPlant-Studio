@@ -1,0 +1,84 @@
+{
+  "evaluation_characters": 1148765,
+  "results": {
+    "6400-official": {
+      "samples": 9290,
+      "total_tokens": 811931,
+      "mean_tokens_per_sample": 87.3983853606028,
+      "mean_valid_tokens_at_128": 63.25479009687837,
+      "padding_fraction": 0.5058219523681378,
+      "truncation_rate": 0.2573735199138859,
+      "under_64_fraction": 0.5675995694294941,
+      "vocab_size": 6400,
+      "total_params": 16651264,
+      "embedding_params": 3276800,
+      "embedding_fraction": 0.19678986532193593,
+      "saved_params_vs_6400": 0,
+      "relative_tokens_vs_retrained_6400": 1.2813677711775067
+    },
+    "6400-retrained": {
+      "samples": 9290,
+      "total_tokens": 633644,
+      "mean_tokens_per_sample": 68.20710441334768,
+      "mean_valid_tokens_at_128": 55.070721205597415,
+      "padding_fraction": 0.5697599905812702,
+      "truncation_rate": 0.19429494079655543,
+      "under_64_fraction": 0.6141011840688912,
+      "vocab_size": 6400,
+      "total_params": 16651264,
+      "embedding_params": 3276800,
+      "embedding_fraction": 0.19678986532193593,
+      "saved_params_vs_6400": 0,
+      "relative_tokens_vs_retrained_6400": 1.0
+    },
+    "4096": {
+      "samples": 9290,
+      "total_tokens": 697768,
+      "mean_tokens_per_sample": 75.10958019375673,
+      "mean_valid_tokens_at_128": 57.934445640473626,
+      "padding_fraction": 0.5473871434337998,
+      "truncation_rate": 0.21840688912809472,
+      "under_64_fraction": 0.5930032292787945,
+      "vocab_size": 4096,
+      "total_params": 15471616,
+      "embedding_params": 2097152,
+      "embedding_fraction": 0.1355483486663578,
+      "saved_params_vs_6400": 1179648,
+      "relative_tokens_vs_retrained_6400": 1.1011987803877257
+    },
+    "3200": {
+      "samples": 9290,
+      "total_tokens": 742077,
+      "mean_tokens_per_sample": 79.87911733046286,
+      "mean_valid_tokens_at_128": 59.82400430570506,
+      "padding_fraction": 0.5326249663616792,
+      "truncation_rate": 0.23455328310010765,
+      "under_64_fraction": 0.5815931108719052,
+      "vocab_size": 3200,
+      "total_params": 15012864,
+      "embedding_params": 1638400,
+      "embedding_fraction": 0.10913307414228225,
+      "saved_params_vs_6400": 1638400,
+      "relative_tokens_vs_retrained_6400": 1.1711260581651526
+    }
+  },
+  "status": "local-experiment",
+  "fixed_sequence_benchmark": {
+    "batch_size": 8,
+    "sequence_length": 128,
+    "threads": 2,
+    "steps": 4,
+    "results": {
+      "6400": {
+        "samples_per_second": 2.567
+      },
+      "4096": {
+        "samples_per_second": 3.15
+      },
+      "3200": {
+        "samples_per_second": 3.661
+      }
+    }
+  },
+  "quality_comparison": "Use byte-normalized metrics; token PPL is not comparable across tokenizers."
+}

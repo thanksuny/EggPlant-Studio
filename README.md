@@ -63,3 +63,30 @@ powershell -ExecutionPolicy Bypass -File scripts/dev-ui.ps1
 ```
 
 The native build tools are development-only. End-user installers download Python and training components on first use.
+
+## Tokenizer training and scaling experiments
+
+Train a compatible ByteLevel BPE while preserving MiniMind special-token IDs:
+
+```bash
+python -m runtime.tokenizer.train_bpe \
+  --pretrain data/pretrain.jsonl \
+  --sft data/sft.jsonl \
+  --samples 10000 \
+  --vocab-size 4096 \
+  --output .work/tokenizer-4096
+```
+
+`runtime/tokenizer/scaling` experiments compare token density, truncation, parameter count, and fixed-sequence compute. Changing the tokenizer creates a new model architecture and cannot reuse existing embedding or output weights.
+
+### Local tokenizer scaling measurements
+
+The tokenizers were trained on the same 10,000 pretrain and 10,000 SFT records. Evaluation used disjoint subsequent samples. Fixed-sequence benchmarks used batch 8, sequence length 128, FP32, and two CPU threads.
+
+| Tokenizer | Parameters | Tokens vs retrained 6400 | Fixed-sequence samples/s |
+|---|---:|---:|---:|
+| 6400 retrained | 16,651,264 | 1.000x | 2.567 |
+| 4096 | 15,471,616 | 1.101x | 3.150 |
+| 3200 | 15,012,864 | 1.171x | 3.661 |
+
+The official 6400 tokenizer produced 28.1% more tokens than the retrained 6400 tokenizer on this corpus, showing that tokenizer training data and merge quality are significant. Perplexity values across different tokenizers are not directly comparable; use byte-normalized metrics for model-quality comparisons.
