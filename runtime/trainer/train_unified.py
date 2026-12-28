@@ -1,5 +1,6 @@
 import argparse
 import json
+import math
 import os
 import sys
 import time
@@ -17,6 +18,23 @@ from runtime.trainer.checkpoint import CheckpointStore
 from runtime.trainer.model import MiniMindConfig
 from runtime.trainer.progress import ProgressReporter
 from runtime.trainer.utils import build_checkpoint_state, get_lr, init_model, log, setup_seed
+
+
+def fast_probability(schedule, step, total_steps, fast_loop_probability=0.25,
+                     depth_warmup_ratio=0.1, progressive_fast_ratio=0.5):
+    if schedule == 'full':
+        return 0.0
+    if schedule == 'fast':
+        return 1.0
+    if schedule == 'random':
+        warmup_steps = max(1, math.ceil(depth_warmup_ratio * total_steps))
+        return 0.0 if step <= warmup_steps else fast_loop_probability
+    if schedule == 'progressive':
+        fast_steps = int(progressive_fast_ratio * total_steps)
+        if step <= fast_steps:
+            return 1.0
+        return max(0.0, (total_steps - step) / max(1, total_steps - fast_steps))
+    raise ValueError(f'Unknown loop schedule: {schedule}')
 
 
 def parse_args():
@@ -38,9 +56,10 @@ def parse_args():
     parser.add_argument('--num_loops', type=int, default=2)
     parser.add_argument('--num_threads', type=int, default=2)
     parser.add_argument('--seed', type=int, default=42)
-    parser.add_argument('--loop_schedule', choices=('full', 'fast', 'random'), default='random')
+    parser.add_argument('--loop_schedule', choices=('full', 'fast', 'random', 'progressive'), default='random')
     parser.add_argument('--fast_loop_probability', type=float, default=0.25)
     parser.add_argument('--depth_warmup_ratio', type=float, default=0.1)
+    parser.add_argument('--progressive_fast_ratio', type=float, default=0.5)
     parser.add_argument('--sparse_loss', action='store_true')
     parser.add_argument('--from_weight', default='')
     parser.add_argument('--resume', action='store_true')
@@ -55,6 +74,8 @@ def main():
     args = parse_args()
     if not 0 <= args.fast_loop_probability <= 1 or not 0 <= args.depth_warmup_ratio <= 1:
         raise ValueError('Depth probabilities must be between zero and one')
+    if not 0 <= args.progressive_fast_ratio <= 1:
+        raise ValueError('progressive_fast_ratio must be between zero and one')
     if args.steps < 1 or args.batch_size < 1 or args.accumulation_steps < 1:
         raise ValueError('steps, batch_size and accumulation_steps must be positive')
     torch.set_num_threads(args.num_threads)
@@ -77,6 +98,8 @@ def main():
         'total_steps': args.steps,
         'mixture': dataset.manifest,
     }
+    if args.loop_schedule == 'progressive':
+        schedule['progressive_fast_ratio'] = args.progressive_fast_ratio
     if args.resume:
         checkpoint, manifest = store.load()
         log(f'Loaded checkpoint generation={manifest["generation"]}, slot={manifest["slot"]}')
@@ -90,7 +113,7 @@ def main():
         start_step = checkpoint['step']
         if start_step > args.steps:
             raise ValueError('Checkpoint is beyond requested training steps')
-        if args.loop_schedule == 'random':
+        if args.loop_schedule in ('random', 'progressive'):
             depth_generator.set_state(checkpoint['depth_rng'])
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -119,10 +142,13 @@ def main():
         learning_rate = get_lr(step, args.steps, args.learning_rate, args.warmup_ratio)
         for group in optimizer.param_groups:
             group['lr'] = learning_rate
-        warmup_steps = max(1, int(args.steps * args.depth_warmup_ratio + 0.999999))
-        fast = args.loop_schedule == 'fast'
-        if args.loop_schedule == 'random' and step > warmup_steps:
-            fast = torch.rand((), generator=depth_generator).item() < args.fast_loop_probability
+        probability = fast_probability(
+            args.loop_schedule, step, args.steps, args.fast_loop_probability,
+            args.depth_warmup_ratio, args.progressive_fast_ratio,
+        )
+        fast = probability >= 1.0 or (
+            probability > 0.0 and torch.rand((), generator=depth_generator).item() < probability
+        )
         loop_count = 1 if fast else config.num_loops
         fast_batches += int(fast)
         has_supervision = bool(labels.ne(-100).any())
@@ -147,6 +173,7 @@ def main():
                 'step': step, 'total_steps': args.steps, 'loss': round(loss.item() * args.accumulation_steps, 6),
                 'lr': learning_rate, 'samples_per_second': round(processed_tokens / input_ids.size(1) / elapsed, 3),
                 'fast_batch_ratio': round(fast_batches / (step - start_step), 4),
+                'current_fast_probability': round(probability, 4),
                 'source_counts': dataset.counts(step * args.batch_size),
                 'supervised_token_ratio': round(supervised_tokens / processed_tokens, 4),
                 'elapsed_seconds': round(elapsed, 3),

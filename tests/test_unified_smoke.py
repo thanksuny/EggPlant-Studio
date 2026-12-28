@@ -15,7 +15,7 @@ from runtime.tokenizer import MiniMindTokenizer
 from test_mixture import write_sources
 
 
-def run(work, checkpoint, output, steps, stop=None, resume=False):
+def run(work, checkpoint, output, steps, stop=None, resume=False, schedule='random'):
     command = [
         sys.executable, str(ROOT / 'runtime' / 'trainer' / 'train_unified.py'),
         '--general_lm', str(work / 'general_lm'), '--general_sft', str(work / 'general_sft'),
@@ -24,7 +24,7 @@ def run(work, checkpoint, output, steps, stop=None, resume=False):
         '--checkpoint_dir', str(checkpoint), '--output_dir', str(output),
         '--steps', str(steps), '--batch_size', '2', '--hidden_size', '64',
         '--num_hidden_layers', '8', '--num_loops', '2', '--num_threads', '2',
-        '--log_interval', '2', '--save_interval', '2',
+        '--loop_schedule', schedule, '--log_interval', '2', '--save_interval', '2',
     ]
     if stop is not None:
         command += ['--stop_file', str(stop)]
@@ -42,21 +42,26 @@ def main():
     with tempfile.TemporaryDirectory(dir=ROOT / '.work') as directory:
         work = Path(directory)
         write_sources(MiniMindTokenizer(ROOT / 'runtime' / 'tokenizer'), work)
-        stop = work / 'stop'
-        stop.touch()
-        run(work, work / 'resume-checkpoint', work / 'resume-output', 8, stop)
-        checkpoint, _ = CheckpointStore(work / 'resume-checkpoint').load()
-        assert checkpoint['step'] == 1
-        stop.unlink()
-        run(work, work / 'resume-checkpoint', work / 'resume-output', 8, stop, resume=True)
-        resumed, _ = CheckpointStore(work / 'resume-checkpoint').load()
-        run(work, work / 'full-checkpoint', work / 'full-output', 8)
-        full, _ = CheckpointStore(work / 'full-checkpoint').load()
-        assert resumed['step'] == full['step'] == 8
-        assert resumed['samples_seen'] == full['samples_seen'] == 16
-        assert all(torch.equal(resumed['model'][key], full['model'][key]) for key in full['model'])
-        assert resumed['training']['method'] == 'unified-mixture-v1'
-    print({'status': 'ok', 'steps': 8, 'samples': 16, 'stop_resume_matches_uninterrupted': True})
+        for schedule in ('random', 'progressive'):
+            stop = work / f'{schedule}-stop'
+            stop.touch()
+            checkpoint_dir = work / f'{schedule}-resume-checkpoint'
+            output_dir = work / f'{schedule}-resume-output'
+            run(work, checkpoint_dir, output_dir, 8, stop, schedule=schedule)
+            checkpoint, _ = CheckpointStore(checkpoint_dir).load()
+            assert checkpoint['step'] == 1
+            stop.unlink()
+            run(work, checkpoint_dir, output_dir, 8, stop, resume=True, schedule=schedule)
+            resumed, _ = CheckpointStore(checkpoint_dir).load()
+            run(work, work / f'{schedule}-full-checkpoint', work / f'{schedule}-full-output', 8, schedule=schedule)
+            full, _ = CheckpointStore(work / f'{schedule}-full-checkpoint').load()
+            assert resumed['step'] == full['step'] == 8
+            assert resumed['samples_seen'] == full['samples_seen'] == 16
+            assert all(torch.equal(resumed['model'][key], full['model'][key]) for key in full['model'])
+            assert resumed['training']['method'] == 'unified-mixture-v1'
+            assert resumed['training']['loop_schedule'] == schedule
+    print({'status': 'ok', 'schedules': ['random', 'progressive'], 'steps': 8, 'samples': 16,
+           'stop_resume_matches_uninterrupted': True})
 
 
 if __name__ == '__main__':

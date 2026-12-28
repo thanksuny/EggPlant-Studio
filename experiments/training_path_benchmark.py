@@ -151,13 +151,14 @@ def main():
     parser.add_argument('--work_dir', type=Path, default=ROOT / '.work' / 'training-path')
     parser.add_argument('--steps', type=int, default=16)
     parser.add_argument('--threads', type=int, default=2)
-    parser.add_argument('--variants', nargs='+', default=['full', 'random', 'fast', 'full_sparse', 'random_sparse', 'fast_sparse'])
+    parser.add_argument('--variants', nargs='+', default=['full', 'random', 'fast', 'full_sparse', 'random_sparse', 'fast_sparse', 'progressive'])
     args = parser.parse_args()
     args.work_dir.mkdir(parents=True, exist_ok=True)
     sources = prepare(args.work_dir)
     variants = {
         'full': ('full', False), 'random': ('random', False), 'fast': ('fast', False),
         'full_sparse': ('full', True), 'random_sparse': ('random', True), 'fast_sparse': ('fast', True),
+        'progressive': ('progressive', False),
     }
     unknown = set(args.variants) - variants.keys()
     if unknown:
