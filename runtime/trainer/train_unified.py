@@ -41,6 +41,7 @@ def parse_args():
     parser.add_argument('--loop_schedule', choices=('full', 'fast', 'random'), default='random')
     parser.add_argument('--fast_loop_probability', type=float, default=0.25)
     parser.add_argument('--depth_warmup_ratio', type=float, default=0.1)
+    parser.add_argument('--sparse_loss', action='store_true')
     parser.add_argument('--from_weight', default='')
     parser.add_argument('--resume', action='store_true')
     parser.add_argument('--log_interval', type=int, default=20)
@@ -72,6 +73,7 @@ def main():
         'loop_schedule': args.loop_schedule,
         'fast_loop_probability': args.fast_loop_probability,
         'depth_warmup_ratio': args.depth_warmup_ratio,
+        'sparse_loss': args.sparse_loss,
         'total_steps': args.steps,
         'mixture': dataset.manifest,
     }
@@ -124,8 +126,9 @@ def main():
         loop_count = 1 if fast else config.num_loops
         fast_batches += int(fast)
         has_supervision = bool(labels.ne(-100).any())
-        result = model(input_ids, labels=labels if has_supervision else None, loop_count=loop_count)
-        logits_loss = result.loss if has_supervision else result.logits.sum() * 0.0
+        result = model(input_ids, labels=labels if has_supervision or args.sparse_loss else None,
+                       loop_count=loop_count, sparse_loss=args.sparse_loss)
+        logits_loss = result.loss if result.loss is not None else result.logits.sum() * 0.0
         loss = (logits_loss + result.aux_loss) / args.accumulation_steps
         loss.backward()
         if step % args.accumulation_steps == 0 or step == args.steps:

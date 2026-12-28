@@ -300,14 +300,21 @@ class MiniMindForCausalLM(nn.Module):
     def post_init(self):
         self.apply(self._init_weights)
 
-    def forward(self, input_ids, attention_mask=None, past_key_values=None, use_cache=False, logits_to_keep=0, labels=None, loop_count=None, **kwargs):
+    def forward(self, input_ids, attention_mask=None, past_key_values=None, use_cache=False, logits_to_keep=0, labels=None, loop_count=None, sparse_loss=False, **kwargs):
         hidden_states, past_key_values, aux_loss = self.model(input_ids, attention_mask, past_key_values, use_cache, loop_count, **kwargs)
         slice_indices = slice(-logits_to_keep, None) if isinstance(logits_to_keep, int) else logits_to_keep
-        logits = self.lm_head(hidden_states[:, slice_indices, :])
-        loss = None
-        if labels is not None:
-            x, y = logits[..., :-1, :].contiguous(), labels[..., 1:].contiguous()
-            loss = F.cross_entropy(x.view(-1, x.size(-1)), y.view(-1), ignore_index=-100)
+        if labels is not None and sparse_loss:
+            targets = labels[..., 1:].contiguous()
+            supervised = targets.ne(-100)
+            selected = hidden_states[..., :-1, :][supervised]
+            logits = self.lm_head(selected)
+            loss = F.cross_entropy(logits, targets[supervised]) if selected.shape[0] else hidden_states.sum() * 0.0
+        else:
+            logits = self.lm_head(hidden_states[:, slice_indices, :])
+            loss = None
+            if labels is not None:
+                x, y = logits[..., :-1, :].contiguous(), labels[..., 1:].contiguous()
+                loss = F.cross_entropy(x.view(-1, x.size(-1)), y.view(-1), ignore_index=-100)
         return MoeCausalLMOutputWithPast(loss=loss, aux_loss=aux_loss, logits=logits, past_key_values=past_key_values, hidden_states=hidden_states)
 
     # https://github.com/jingyaogong/minimind/discussions/611
