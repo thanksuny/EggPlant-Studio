@@ -76,7 +76,7 @@ def copy_rows(source, destination, start, count):
             output.write(line)
 
 
-def prepare(work):
+def prepare(work, initial_seed):
     data = Path(os.environ.get('EGGPLANT_DATA', str(ROOT.parents[1] / 'data')))
     selections = {
         'general_lm': ('pretrain_t2t_mini.jsonl', 0),
@@ -92,15 +92,22 @@ def prepare(work):
             writer = write_sft_dataset if name.endswith('_sft') else write_pretrain_dataset
             writer([source], tokenizer, work / name, tokenizer_hash='official-6400')
     initial = work / 'initial.pth'
-    if not initial.exists():
-        torch.manual_seed(2026)
+    metadata = work / 'initial.json'
+    if initial.exists():
+        if metadata.exists() and json.loads(metadata.read_text(encoding='utf-8'))['seed'] != initial_seed:
+            raise ValueError('Initial weights use a different seed; choose a new work directory')
+        if not metadata.exists() and initial_seed != 2026:
+            raise ValueError('Existing initial weights have no seed metadata; choose a new work directory')
+    else:
+        torch.manual_seed(initial_seed)
         model = MiniMindForCausalLM(MiniMindConfig(hidden_size=512, num_hidden_layers=8, num_loops=2, use_moe=False))
         torch.save(model.state_dict(), initial)
         del model
+    metadata.write_text(json.dumps({'seed': initial_seed}), encoding='utf-8')
     return {name: work / name for name in selections}
 
 
-def run_variant(work, sources, initial, name, schedule, sparse, steps, threads, index):
+def run_variant(work, sources, initial, name, schedule, sparse, steps, threads, index, seed, initial_seed):
     run = work / 'runs' / f'{index:02d}-{name}'
     run.mkdir(parents=True, exist_ok=True)
     command = [
@@ -112,7 +119,7 @@ def run_variant(work, sources, initial, name, schedule, sparse, steps, threads, 
         '--steps', str(steps), '--batch_size', '8', '--num_threads', str(threads),
         '--hidden_size', '512', '--num_hidden_layers', '8', '--num_loops', '2',
         '--from_weight', str(initial), '--loop_schedule', schedule,
-        '--save_interval', str(steps), '--log_interval', str(steps), '--seed', '42',
+        '--save_interval', str(steps), '--log_interval', str(steps), '--seed', str(seed),
     ]
     if sparse:
         command.append('--sparse_loss')
@@ -132,6 +139,7 @@ def run_variant(work, sources, initial, name, schedule, sparse, steps, threads, 
     result = {
         'name': name, 'schedule': schedule, 'sparse_loss': sparse, 'steps': steps,
         'threads': threads, 'batch_size': 8, 'sequence_length': 128,
+        'seed': seed, 'initial_seed': initial_seed,
         'wall_seconds': round(elapsed, 3), 'training_seconds': metrics['elapsed_seconds'],
         'samples_per_second': metrics['samples_per_second'], 'loss': metrics['loss'],
         'peak_mib': round(peak_mib, 3), 'memory_pids': memory_pids, 'fast_batch_ratio': metrics['fast_batch_ratio'],
@@ -151,10 +159,12 @@ def main():
     parser.add_argument('--work_dir', type=Path, default=ROOT / '.work' / 'training-path')
     parser.add_argument('--steps', type=int, default=16)
     parser.add_argument('--threads', type=int, default=2)
+    parser.add_argument('--seed', type=int, default=42)
+    parser.add_argument('--initial_seed', type=int, default=2026)
     parser.add_argument('--variants', nargs='+', default=['full', 'random', 'fast', 'full_sparse', 'random_sparse', 'fast_sparse', 'progressive'])
     args = parser.parse_args()
     args.work_dir.mkdir(parents=True, exist_ok=True)
-    sources = prepare(args.work_dir)
+    sources = prepare(args.work_dir, args.initial_seed)
     variants = {
         'full': ('full', False), 'random': ('random', False), 'fast': ('fast', False),
         'full_sparse': ('full', True), 'random_sparse': ('random', True), 'fast_sparse': ('fast', True),
@@ -169,15 +179,16 @@ def main():
         metrics_path = args.work_dir / 'runs' / f'{index:02d}-{name}' / 'metrics.json'
         if metrics_path.exists():
             result = json.loads(metrics_path.read_text(encoding='utf-8'))
-            expected = (name, schedule, sparse, args.steps, args.threads)
-            actual = (result['name'], result['schedule'], result['sparse_loss'], result['steps'], result['threads'])
+            expected = (name, schedule, sparse, args.steps, args.threads, args.seed, args.initial_seed)
+            actual = (result['name'], result['schedule'], result['sparse_loss'], result['steps'], result['threads'],
+                      result.get('seed', 42), result.get('initial_seed', 2026))
             if actual != expected:
                 raise ValueError(f'Cached experiment does not match requested settings: {metrics_path}')
             print(json.dumps({'status': 'cached', **result}, ensure_ascii=False), flush=True)
             results.append(result)
             continue
         results.append(run_variant(args.work_dir, sources, args.work_dir / 'initial.pth', name,
-                                   schedule, sparse, args.steps, args.threads, index))
+                                   schedule, sparse, args.steps, args.threads, index, args.seed, args.initial_seed))
     output = args.work_dir / 'results.json'
     output.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding='utf-8')
     baseline = next(result for result in results if result['name'] == 'full')
