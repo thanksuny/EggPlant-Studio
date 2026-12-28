@@ -2,6 +2,13 @@
 
 A local-first, lightweight MiniMind training and inference workspace.
 
+## Editions
+
+- **Standard edition**: download `standard/EggPlant-Studio-Standard-Setup.exe` or use the [standard installer release](https://github.com/thanksuny/EggPlant-Studio/releases/tag/v0.1.0). No terminal is required.
+- **Developer edition**: use this source tree, tests, runtime recipes, and build scripts. It is unchanged by the standard packaging.
+
+See `standard/README.md` for standard-user instructions.
+
 ## Current milestone
 
 The runtime prototype now includes:

@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -98,6 +99,12 @@ def main():
     if inputs['sft']:
         prepare('sft-data', inputs['sft'], work / 'datasets' / 'sft', write_sft_dataset)
 
+    training_stages = ['pretrain']
+    if inputs['sft']:
+        training_stages.append('sft')
+        if args.qat:
+            training_stages.append('qat')
+
     def run_stage(stage, module, data, output, checkpoints, extra):
         if state['stages'][stage] == 'complete':
             return True
@@ -109,6 +116,10 @@ def main():
             '--epochs', str(args.epochs), '--batch_size', str(args.batch_size),
             '--num_threads', str(args.num_threads), '--log_interval', '100',
         ] + extra
+        command += [
+            '--progress_file', str(work / 'progress.json'), '--stage_name', stage,
+            '--stage_index', str(training_stages.index(stage)), '--stage_count', str(len(training_stages)),
+        ]
         if (checkpoints / 'latest.json').exists() or list(checkpoints.glob('*_resume.pth')):
             command.append('--resume')
         if args.stop_file:
@@ -127,6 +138,7 @@ def main():
     if not run_stage('pretrain', 'runtime.trainer.train_pretrain', work / 'datasets' / 'pretrain', pretrain_output.parent, work / 'checkpoints' / 'pretrain', []):
         return
     if not inputs['sft']:
+        atomic_state(work / 'progress.json', {'stage': 'pretrain', 'overall_percent': 100.0, 'updated_at': time.time()})
         state['status'] = 'complete'
         state['artifact'] = str(pretrain_output)
         atomic_state(state_path, state)
@@ -146,6 +158,7 @@ def main():
             packed = work / 'artifacts' / 'model-2bit.epack'
             state['stages']['pack'] = 'running'
             atomic_state(state_path, state)
+            atomic_state(work / 'progress.json', {'stage': 'pack', 'overall_percent': 99.0, 'updated_at': time.time()})
             subprocess.run([
                 sys.executable, '-m', 'runtime.packed.export', '--model', str(qat_artifact),
                 '--output', str(packed),
@@ -154,6 +167,7 @@ def main():
             state['packed_artifact'] = str(packed)
             atomic_state(state_path, state)
     if completed:
+        atomic_state(work / 'progress.json', {'stage': 'complete', 'overall_percent': 100.0, 'updated_at': time.time()})
         state['status'] = 'complete'
         state['artifact'] = str(work / 'artifacts' / 'full_sft_512.pth')
         atomic_state(state_path, state)

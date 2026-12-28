@@ -38,6 +38,8 @@ def main():
     assert state['status'] == 'complete' and artifact.exists()
     packed = Path(state['packed_artifact'])
     assert packed.exists() and packed.stat().st_size < 20_000_000
+    progress = json.loads((work / 'run' / 'progress.json').read_text(encoding='utf-8'))
+    assert progress['overall_percent'] == 100.0
     first_mtime = artifact.stat().st_mtime_ns
     subprocess.run(command, cwd=ROOT, check=True)
     assert artifact.stat().st_mtime_ns == first_mtime

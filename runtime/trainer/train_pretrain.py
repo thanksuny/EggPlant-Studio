@@ -13,6 +13,7 @@ if str(PROJECT) not in sys.path:
 
 from runtime.data import BinaryPretrainDataset
 from runtime.trainer.model import MiniMindConfig
+from runtime.trainer.progress import ProgressReporter
 from runtime.trainer.checkpoint import CheckpointStore
 from runtime.trainer.utils import SkipBatchSampler, build_checkpoint_state, get_lr, init_model, load_checkpoint, log, setup_seed
 
@@ -38,11 +39,16 @@ def parse_args():
     parser.add_argument('--from_weight', default='')
     parser.add_argument('--resume', action='store_true')
     parser.add_argument('--stop_file', default='')
+    parser.add_argument('--progress_file', default='')
+    parser.add_argument('--stage_name', default='pretrain')
+    parser.add_argument('--stage_index', type=int, default=0)
+    parser.add_argument('--stage_count', type=int, default=1)
     return parser.parse_args()
 
 
 def main():
     args = parse_args()
+    reporter = ProgressReporter(args.progress_file, args.stage_name, args.stage_index, args.stage_count, args.epochs, args.batch_size) if args.progress_file else None
     torch.set_num_threads(args.num_threads)
     setup_seed(args.seed)
     config = MiniMindConfig(
@@ -117,6 +123,8 @@ def main():
                 optimizer.step()
                 optimizer.zero_grad(set_to_none=True)
             stop_requested = args.stop_file and Path(args.stop_file).exists()
+            if reporter:
+                reporter.update(epoch, step, iterations, loss.item() * args.accumulation_steps, learning_rate, force=stop_requested or step == iterations)
             if step % args.log_interval == 0 or step == iterations:
                 elapsed = time.perf_counter() - started
                 log(f'Epoch:[{epoch + 1}/{args.epochs}]({step}/{iterations}), loss: {loss.item() * args.accumulation_steps:.4f}, lr: {learning_rate:.8f}, elapsed: {elapsed:.1f}s')

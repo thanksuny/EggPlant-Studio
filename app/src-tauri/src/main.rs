@@ -143,10 +143,16 @@ fn start_training(request: StartRequest) -> Result<String, String> {
 
 #[tauri::command]
 fn training_status(work: PathBuf) -> Result<String, String> {
-    match fs::read_to_string(work.join("status.json")) {
-        Ok(value) => Ok(value),
-        Err(_) => Ok(json!({"state": "idle", "message": "Waiting to start"}).to_string()),
+    let mut status = fs::read_to_string(work.join("status.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .unwrap_or_else(|| json!({"state": "idle", "message": "Waiting to start"}));
+    if let Ok(text) = fs::read_to_string(work.join("progress.json")) {
+        if let Ok(progress) = serde_json::from_str::<Value>(&text) {
+            status["progress"] = progress;
+        }
     }
+    Ok(status.to_string())
 }
 
 #[tauri::command]

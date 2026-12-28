@@ -61,9 +61,20 @@ async function refreshStatus() {
   try {
     const status = JSON.parse(await invoke('training_status', { work: settings.work }));
     const names = { idle: '尚未开始', running: '正在训练', recovering: '正在恢复', stopped: '已保存并停止', complete: '模型已就绪', error: '需要检查任务' };
-    document.querySelector('#task-state').textContent = names[status.state] || status.state;
-    document.querySelector('#task-message').textContent = status.message || '';
-    document.querySelector('#task-progress').style.width = status.state === 'complete' ? '100%' : '35%';
+    const progress = status.progress;
+    const stageNames = { pretrain: '正在学习文本', sft: '正在练习问答', qat: '正在制作轻量模型', pack: '正在打包模型', complete: '模型已就绪' };
+    if (progress && typeof progress.overall_percent === 'number') {
+      const percent = Math.max(0, Math.min(100, progress.overall_percent));
+      document.querySelector('#task-state').textContent = `${stageNames[progress.stage] || names[status.state]} ${percent.toFixed(1)}%`;
+      document.querySelector('#task-message').textContent = progress.step
+        ? `第 ${progress.step} / ${progress.steps_per_epoch} 步 · Loss ${Number(progress.loss).toFixed(4)}`
+        : (status.message || '');
+      document.querySelector('#task-progress').style.width = `${percent}%`;
+    } else {
+      document.querySelector('#task-state').textContent = names[status.state] || status.state;
+      document.querySelector('#task-message').textContent = status.message || '';
+      document.querySelector('#task-progress').style.width = status.state === 'complete' ? '100%' : '35%';
+    }
     modelReady = status.state === 'complete';
     document.querySelector('#send').disabled = !modelReady;
   } catch (_) {}

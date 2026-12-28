@@ -36,3 +36,5 @@ jobs:
         run: python tests/test_pdf_ingestion.py
       - name: Run document-only pipeline test
         run: python tests/test_document_pipeline.py
+      - name: Run progress reporting test
+        run: python tests/test_progress.py
