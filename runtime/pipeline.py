@@ -25,8 +25,9 @@ def atomic_state(path, state):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--pretrain_jsonl', required=True)
-    parser.add_argument('--sft_jsonl', required=True)
+    parser.add_argument('--pretrain_jsonl')
+    parser.add_argument('--sft_jsonl')
+    parser.add_argument('--documents')
     parser.add_argument('--work_dir', required=True)
     parser.add_argument('--epochs', type=int, default=1)
     parser.add_argument('--batch_size', type=int, default=8)
@@ -38,24 +39,29 @@ def main():
     work = Path(args.work_dir).resolve()
     work.mkdir(parents=True, exist_ok=True)
     state_path = work / 'pipeline.json'
+    if not args.pretrain_jsonl and not args.documents:
+        parser.error('Provide documents or pretrain JSONL')
     inputs = {
-        'pretrain': str(Path(args.pretrain_jsonl).resolve()),
-        'sft': str(Path(args.sft_jsonl).resolve()),
+        'pretrain': str(Path(args.pretrain_jsonl).resolve()) if args.pretrain_jsonl else None,
+        'sft': str(Path(args.sft_jsonl).resolve()) if args.sft_jsonl else None,
+        'documents': str(Path(args.documents).resolve()) if args.documents else None,
     }
     if state_path.exists():
         state = json.loads(state_path.read_text(encoding='utf-8'))
         if state['inputs'] != inputs:
             raise ValueError('Input data changed; choose a new work directory for a new training branch')
     else:
-        stage_names = ['pretrain-data', 'sft-data', 'pretrain', 'sft']
-        if args.qat:
-            stage_names += ['qat', 'pack']
+        stage_names = ['pretrain-data', 'pretrain']
+        if inputs['sft']:
+            stage_names += ['sft-data', 'sft']
+            if args.qat and inputs['sft']:
+                stage_names += ['qat', 'pack']
         state = {
             'format': 'eggplant-pipeline', 'version': 1, 'inputs': inputs,
             'stages': {name: 'pending' for name in stage_names},
         }
         atomic_state(state_path, state)
-    if args.qat:
+    if args.qat and inputs['sft']:
         for name in ('qat', 'pack'):
             state['stages'].setdefault(name, 'pending')
         state['status'] = 'running'
@@ -79,8 +85,18 @@ def main():
         state['stages'][stage] = 'complete'
         atomic_state(state_path, state)
 
-    prepare('pretrain-data', inputs['pretrain'], work / 'datasets' / 'pretrain', write_pretrain_dataset)
-    prepare('sft-data', inputs['sft'], work / 'datasets' / 'sft', write_sft_dataset)
+    if inputs['documents']:
+        if state['stages']['pretrain-data'] != 'complete':
+            from runtime.ingest import ingest
+            summary = ingest(inputs['documents'], tokenizer, work / 'datasets' / 'pretrain', max_length=128, validation_every=args.validation_every)
+            if summary['errors']:
+                raise ValueError(f'Document ingestion failed: {summary["errors"]}')
+            state['stages']['pretrain-data'] = 'complete'
+            atomic_state(state_path, state)
+    else:
+        prepare('pretrain-data', inputs['pretrain'], work / 'datasets' / 'pretrain', write_pretrain_dataset)
+    if inputs['sft']:
+        prepare('sft-data', inputs['sft'], work / 'datasets' / 'sft', write_sft_dataset)
 
     def run_stage(stage, module, data, output, checkpoints, extra):
         if state['stages'][stage] == 'complete':
@@ -109,6 +125,12 @@ def main():
 
     pretrain_output = work / 'artifacts' / 'pretrain_512.pth'
     if not run_stage('pretrain', 'runtime.trainer.train_pretrain', work / 'datasets' / 'pretrain', pretrain_output.parent, work / 'checkpoints' / 'pretrain', []):
+        return
+    if not inputs['sft']:
+        state['status'] = 'complete'
+        state['artifact'] = str(pretrain_output)
+        atomic_state(state_path, state)
+        print(json.dumps({'status': 'complete', 'artifact': state['artifact']}, ensure_ascii=False), flush=True)
         return
     completed = run_stage(
         'sft', 'runtime.trainer.train_sft', work / 'datasets' / 'sft', work / 'artifacts',

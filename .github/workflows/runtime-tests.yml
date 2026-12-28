@@ -34,3 +34,5 @@ jobs:
         run: python tests/test_ingestion.py
       - name: Run PDF ingestion test
         run: python tests/test_pdf_ingestion.py
+      - name: Run document-only pipeline test
+        run: python tests/test_document_pipeline.py

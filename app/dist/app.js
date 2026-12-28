@@ -1,6 +1,6 @@
 const { invoke } = window.__TAURI__.core;
 const { getCurrentWindow } = window.__TAURI__.window;
-const corpus = { pretrain: null, sft: null };
+const corpus = { pretrain: null, sft: null, documents: [] };
 const settings = {};
 let modelReady = false;
 
@@ -14,15 +14,17 @@ function updateFiles() {
   const rows = [];
   if (corpus.pretrain) rows.push(`文本语料：${corpus.pretrain}`);
   if (corpus.sft) rows.push(`对话语料：${corpus.sft}`);
+  if (corpus.documents.length) rows.push(`普通文档：${corpus.documents.length} 个`);
   document.querySelector('#files').textContent = rows.length ? rows.join('\n') : '尚未添加文件';
-  document.querySelector('#start').disabled = !(corpus.pretrain && corpus.sft);
+  document.querySelector('#start').disabled = !(corpus.documents.length || corpus.pretrain);
 }
 
 async function addPaths(paths) {
   for (const path of paths) {
     try {
       const kind = await invoke('classify_corpus', { path });
-      corpus[kind] = path;
+      if (kind === 'document') corpus.documents.push(path);
+      else corpus[kind] = path;
     } catch (error) {
       document.querySelector('#files').textContent = String(error);
     }
@@ -44,6 +46,7 @@ document.querySelector('#start').onclick = async () => {
       shared: settings.shared,
       pretrain: corpus.pretrain,
       sft: corpus.sft,
+      documents: corpus.documents,
       threads: Number(document.querySelector('#threads').value),
       qat: true,
     }});

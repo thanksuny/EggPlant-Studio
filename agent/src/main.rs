@@ -19,8 +19,12 @@ struct Job {
     project: PathBuf,
     python: PathBuf,
     work: PathBuf,
-    pretrain: PathBuf,
-    sft: PathBuf,
+    #[serde(default)]
+    pretrain: Option<PathBuf>,
+    #[serde(default)]
+    sft: Option<PathBuf>,
+    #[serde(default)]
+    documents: Option<PathBuf>,
     threads: u32,
     #[serde(default)]
     qat: bool,
@@ -111,8 +115,6 @@ fn spawn_pipeline(job: &Job) -> Result<Child, String> {
     let mut command = Command::new(&job.python);
     command
         .arg("-m").arg("runtime.pipeline")
-        .arg("--pretrain_jsonl").arg(&job.pretrain)
-        .arg("--sft_jsonl").arg(&job.sft)
         .arg("--work_dir").arg(&job.work)
         .arg("--epochs").arg("1")
         .arg("--batch_size").arg("8")
@@ -123,6 +125,15 @@ fn spawn_pipeline(job: &Job) -> Result<Child, String> {
         .current_dir(&job.project)
         .stdout(Stdio::from(log))
         .stderr(Stdio::from(error));
+    if let Some(path) = &job.pretrain {
+        command.arg("--pretrain_jsonl").arg(path);
+    }
+    if let Some(path) = &job.sft {
+        command.arg("--sft_jsonl").arg(path);
+    }
+    if let Some(path) = &job.documents {
+        command.arg("--documents").arg(path);
+    }
     if job.qat {
         command.arg("--qat");
     }

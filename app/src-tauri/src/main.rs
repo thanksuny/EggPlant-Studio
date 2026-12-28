@@ -14,8 +14,10 @@ struct StartRequest {
     agent: PathBuf,
     work: PathBuf,
     shared: PathBuf,
-    pretrain: PathBuf,
-    sft: PathBuf,
+    pretrain: Option<PathBuf>,
+    sft: Option<PathBuf>,
+    #[serde(default)]
+    documents: Vec<PathBuf>,
     threads: u32,
     qat: bool,
 }
@@ -51,6 +53,14 @@ fn defaults() -> Value {
 
 #[tauri::command]
 fn classify_corpus(path: PathBuf) -> Result<String, String> {
+    if path.is_dir() {
+        return Ok("document".into());
+    }
+    if let Some(extension) = path.extension().and_then(|value| value.to_str()) {
+        if matches!(extension.to_ascii_lowercase().as_str(), "txt" | "md" | "csv" | "docx" | "pdf") {
+            return Ok("document".into());
+        }
+    }
     let file = fs::File::open(path).map_err(|e| e.to_string())?;
     for line in BufReader::new(file).lines() {
         let line = line.map_err(|e| e.to_string())?;
@@ -87,12 +97,29 @@ fn start_training(request: StartRequest) -> Result<String, String> {
         }
         request.shared.join("venv").join("Scripts").join("python.exe")
     };
+    let documents = if request.documents.is_empty() {
+        None
+    } else if request.documents.len() == 1 && request.documents[0].is_dir() {
+        Some(request.documents[0].clone())
+    } else {
+        let uploads = request.work.join("uploads");
+        fs::create_dir_all(&uploads).map_err(|e| e.to_string())?;
+        for (index, source) in request.documents.iter().enumerate() {
+            let name = source.file_name().ok_or("Invalid document path")?;
+            let destination = uploads.join(format!("{index}-{}", name.to_string_lossy()));
+            if !destination.exists() && fs::hard_link(source, &destination).is_err() {
+                fs::copy(source, &destination).map_err(|e| e.to_string())?;
+            }
+        }
+        Some(uploads)
+    };
     let job = json!({
         "project": request.project,
         "python": python,
         "work": request.work,
         "pretrain": request.pretrain,
         "sft": request.sft,
+        "documents": documents,
         "threads": request.threads,
         "qat": request.qat,
     });
