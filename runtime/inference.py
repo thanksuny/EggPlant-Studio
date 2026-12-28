@@ -65,7 +65,7 @@ class InferenceEngine:
         self.model.load_state_dict(torch.load(self.model_path, map_location='cpu'), strict=True)
         self.model.eval()
 
-    def generate(self, prompt, mode='auto', thinking='auto', max_new_tokens=64):
+    def generate(self, prompt, mode='auto', thinking='auto', max_new_tokens=64, stop_at_eos=True):
         if max_new_tokens < 1:
             raise ValueError('max_new_tokens must be positive')
         route = choose_route(prompt, mode, thinking)
@@ -76,7 +76,7 @@ class InferenceEngine:
         started = time.perf_counter()
         output = self.model.generate(
             inputs=ids, max_new_tokens=max_new_tokens, do_sample=False,
-            eos_token_id=self.tokenizer.eos_token_id, loop_count=route.loop_count,
+            eos_token_id=self.tokenizer.eos_token_id if stop_at_eos else None, loop_count=route.loop_count,
         )
         elapsed = time.perf_counter() - started
         generated = output[0, ids.shape[1]:].tolist()
