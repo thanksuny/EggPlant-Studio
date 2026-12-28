@@ -48,8 +48,6 @@ def main():
         parser.error('Provide documents or pretrain JSONL')
     if args.unified and (not args.general_pretrain_jsonl or not args.general_sft_jsonl):
         parser.error('Unified training requires general pretrain and SFT JSONL')
-    if args.unified and args.qat:
-        parser.error('Unified training currently produces FP32 weights; use the standard pipeline for separate QAT')
     if args.unified and (args.epochs < 1 or args.batch_size < 1):
         parser.error('epochs and batch_size must be positive')
     inputs = {
@@ -63,6 +61,8 @@ def main():
             'general_pretrain': str(Path(args.general_pretrain_jsonl).resolve()),
             'general_sft': str(Path(args.general_sft_jsonl).resolve()),
         })
+        if args.qat:
+            inputs['qat'] = True
     if state_path.exists():
         state = json.loads(state_path.read_text(encoding='utf-8'))
         if state['inputs'] != inputs:
@@ -73,6 +73,8 @@ def main():
             if inputs['sft']:
                 stage_names.append('sft-data')
             stage_names.append('unified')
+            if args.qat:
+                stage_names.append('pack')
         else:
             stage_names = ['pretrain-data', 'pretrain']
             if inputs['sft']:
@@ -84,7 +86,7 @@ def main():
             'stages': {name: 'pending' for name in stage_names},
         }
         atomic_state(state_path, state)
-    if args.qat and inputs['sft']:
+    if args.qat and inputs['sft'] and not args.unified:
         for name in ('qat', 'pack'):
             state['stages'].setdefault(name, 'pending')
         state['status'] = 'running'
@@ -162,11 +164,32 @@ def main():
         atomic_state(state_path, state)
         return True
 
+    def finish_unified(artifact):
+        if args.qat and state['stages']['pack'] != 'complete':
+            packed = work / 'artifacts' / 'model-2bit.epack'
+            state['stages']['pack'] = 'running'
+            atomic_state(state_path, state)
+            atomic_state(work / 'progress.json', {'stage': 'pack', 'overall_percent': 99.0, 'updated_at': time.time()})
+            subprocess.run([
+                sys.executable, '-m', 'runtime.packed.export', '--model', str(artifact),
+                '--output', str(packed),
+            ], cwd=PROJECT, env=environment, check=True)
+            state['stages']['pack'] = 'complete'
+            state['packed_artifact'] = str(packed)
+        state['status'] = 'complete'
+        state['artifact'] = str(artifact)
+        atomic_state(state_path, state)
+        atomic_state(work / 'progress.json', {'stage': 'complete', 'overall_percent': 100.0, 'updated_at': time.time()})
+        result = {'status': 'complete', 'artifact': str(artifact)}
+        if args.qat:
+            result['packed_artifact'] = state['packed_artifact']
+        print(json.dumps(result, ensure_ascii=False), flush=True)
+        return True
+
     def run_unified():
         artifact = work / 'artifacts' / 'unified_512.pth'
         if state['stages']['unified'] == 'complete':
-            print(json.dumps({'status': 'complete', 'artifact': str(artifact)}, ensure_ascii=False), flush=True)
-            return True
+            return finish_unified(artifact)
         user_pretrain = work / 'datasets' / 'pretrain'
         user_sft = work / 'datasets' / 'sft'
         manifest = json.loads((user_pretrain / 'manifest.json').read_text(encoding='utf-8'))
@@ -190,6 +213,8 @@ def main():
         ]
         if inputs['sft']:
             command += ['--user_sft', str(user_sft)]
+        if args.qat:
+            command.append('--use_bitlinear')
         if (checkpoints / 'latest.json').exists():
             command.append('--resume')
         if args.stop_file:
@@ -200,7 +225,7 @@ def main():
             'steps': steps, 'batch_size': args.batch_size, 'samples': steps * args.batch_size,
             'user_records_per_epoch': user_records, 'epochs': args.epochs,
             'user_sample_ratio': 0.8, 'general_sample_ratio': 0.2,
-            'loop_schedule': 'progressive',
+            'loop_schedule': 'progressive', 'qat': args.qat,
         }
         atomic_state(state_path, state)
         subprocess.run(command, cwd=PROJECT, env=environment, check=True)
@@ -208,12 +233,8 @@ def main():
             print(f'unified paused with a committed checkpoint', flush=True)
             return False
         state['stages']['unified'] = 'complete'
-        state['status'] = 'complete'
-        state['artifact'] = str(artifact)
         atomic_state(state_path, state)
-        atomic_state(work / 'progress.json', {'stage': 'complete', 'overall_percent': 100.0, 'updated_at': time.time()})
-        print(json.dumps({'status': 'complete', 'artifact': str(artifact)}, ensure_ascii=False), flush=True)
-        return True
+        return finish_unified(artifact)
 
     if args.unified:
         run_unified()

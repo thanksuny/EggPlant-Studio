@@ -61,6 +61,7 @@ def parse_args():
     parser.add_argument('--depth_warmup_ratio', type=float, default=0.1)
     parser.add_argument('--progressive_fast_ratio', type=float, default=0.5)
     parser.add_argument('--sparse_loss', action='store_true')
+    parser.add_argument('--use_bitlinear', action='store_true')
     parser.add_argument('--from_weight', default='')
     parser.add_argument('--resume', action='store_true')
     parser.add_argument('--log_interval', type=int, default=20)
@@ -83,7 +84,7 @@ def main():
     sources = {name: getattr(args, name) or None for name in ('general_lm', 'general_sft', 'user_lm', 'user_sft')}
     dataset = MixtureDataset(sources, args.steps * args.batch_size, seed=args.seed)
     config = MiniMindConfig(hidden_size=args.hidden_size, num_hidden_layers=args.num_hidden_layers,
-                            num_loops=args.num_loops, use_moe=False)
+                            num_loops=args.num_loops, use_moe=False, use_bitlinear=args.use_bitlinear)
     model, _ = init_model(config, args.tokenizer_path, args.from_weight or None)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
     store = CheckpointStore(args.checkpoint_dir)
@@ -103,7 +104,7 @@ def main():
     if args.resume:
         checkpoint, manifest = store.load()
         log(f'Loaded checkpoint generation={manifest["generation"]}, slot={manifest["slot"]}')
-        for key in ('hidden_size', 'num_hidden_layers', 'num_loops'):
+        for key in ('hidden_size', 'num_hidden_layers', 'num_loops', 'use_bitlinear'):
             if checkpoint['config'][key] != getattr(config, key):
                 raise ValueError(f'Checkpoint {key} does not match requested configuration')
         if checkpoint.get('training') != schedule:

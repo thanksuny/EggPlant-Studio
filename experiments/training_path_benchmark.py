@@ -107,7 +107,7 @@ def prepare(work, initial_seed):
     return {name: work / name for name in selections}
 
 
-def run_variant(work, sources, initial, name, schedule, sparse, steps, threads, index, seed, initial_seed):
+def run_variant(work, sources, initial, name, schedule, sparse, steps, threads, index, seed, initial_seed, qat=False):
     run = work / 'runs' / f'{index:02d}-{name}'
     run.mkdir(parents=True, exist_ok=True)
     command = [
@@ -125,6 +125,8 @@ def run_variant(work, sources, initial, name, schedule, sparse, steps, threads, 
         command.append('--resume')
     if sparse:
         command.append('--sparse_loss')
+    if qat:
+        command.append('--use_bitlinear')
     environment = os.environ.copy()
     environment.update(OMP_NUM_THREADS=str(threads), MKL_NUM_THREADS=str(threads), PYTHONUTF8='1')
     started = time.perf_counter()
@@ -141,7 +143,7 @@ def run_variant(work, sources, initial, name, schedule, sparse, steps, threads, 
     result = {
         'name': name, 'schedule': schedule, 'sparse_loss': sparse, 'steps': steps,
         'threads': threads, 'batch_size': 8, 'sequence_length': 128,
-        'seed': seed, 'initial_seed': initial_seed,
+        'seed': seed, 'initial_seed': initial_seed, 'qat': qat,
         'wall_seconds': round(elapsed, 3), 'training_seconds': metrics['elapsed_seconds'],
         'samples_per_second': metrics['samples_per_second'], 'loss': metrics['loss'],
         'peak_mib': round(peak_mib, 3), 'memory_pids': memory_pids, 'fast_batch_ratio': metrics['fast_batch_ratio'],
@@ -163,6 +165,7 @@ def main():
     parser.add_argument('--threads', type=int, default=2)
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--initial_seed', type=int, default=2026)
+    parser.add_argument('--qat', action='store_true')
     parser.add_argument('--variants', nargs='+', default=['full', 'random', 'fast', 'full_sparse', 'random_sparse', 'fast_sparse', 'progressive'])
     args = parser.parse_args()
     args.work_dir.mkdir(parents=True, exist_ok=True)
@@ -181,20 +184,21 @@ def main():
         metrics_path = args.work_dir / 'runs' / f'{index:02d}-{name}' / 'metrics.json'
         if metrics_path.exists():
             result = json.loads(metrics_path.read_text(encoding='utf-8'))
-            expected = (name, schedule, sparse, args.steps, args.threads, args.seed, args.initial_seed)
+            expected = (name, schedule, sparse, args.steps, args.threads, args.seed, args.initial_seed, args.qat)
             actual = (result['name'], result['schedule'], result['sparse_loss'], result['steps'], result['threads'],
-                      result.get('seed', 42), result.get('initial_seed', 2026))
+                      result.get('seed', 42), result.get('initial_seed', 2026), result.get('qat', False))
             if actual != expected:
                 raise ValueError(f'Cached experiment does not match requested settings: {metrics_path}')
             print(json.dumps({'status': 'cached', **result}, ensure_ascii=False), flush=True)
             results.append(result)
             continue
         results.append(run_variant(args.work_dir, sources, args.work_dir / 'initial.pth', name,
-                                   schedule, sparse, args.steps, args.threads, index, args.seed, args.initial_seed))
+                                   schedule, sparse, args.steps, args.threads, index, args.seed, args.initial_seed, args.qat))
     output = args.work_dir / 'results.json'
     output.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding='utf-8')
-    baseline = next(result for result in results if result['name'] == 'full')
-    summary = [{'name': result['name'], 'speedup_vs_full': round(result['samples_per_second'] / baseline['samples_per_second'], 4),
+    baseline = next((result for result in results if result['name'] == 'full'), None)
+    summary = [{'name': result['name'],
+                'speedup_vs_full': round(result['samples_per_second'] / baseline['samples_per_second'], 4) if baseline else None,
                 'samples_per_second': result['samples_per_second'], 'peak_mib': result['peak_mib']} for result in results]
     print(json.dumps({'status': 'ok', 'results': str(output), 'comparison': summary}, ensure_ascii=False), flush=True)
 
