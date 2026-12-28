@@ -90,3 +90,24 @@ The tokenizers were trained on the same 10,000 pretrain and 10,000 SFT records. 
 | 3200 | 15,012,864 | 1.171x | 3.661 |
 
 The official 6400 tokenizer produced 28.1% more tokens than the retrained 6400 tokenizer on this corpus, showing that tokenizer training data and merge quality are significant. Perplexity values across different tokenizers are not directly comparable; use byte-normalized metrics for model-quality comparisons.
+
+## Direct document ingestion
+
+Create a trainable shard directly from a document or directory:
+
+```bash
+python -m runtime.ingest.pipeline ./documents \
+  --tokenizer runtime/tokenizer \
+  --output .work/document-shard
+```
+
+Supported inputs:
+
+- TXT and Markdown with UTF-8/GBK detection
+- CSV with optional `--csv-columns`
+- DOCX using standard-library ZIP/XML streaming extraction
+- PDF with an extractable basic text layer; scanned/encrypted/complex unsupported PDFs are rejected without OCR
+
+The ingester packs paragraphs and sentences using actual BPE token counts, writes at most 126 content tokens plus BOS/EOS per 128-token record, skips duplicate file hashes, and resumes by truncating uncommitted record tails. No NumPy, PyArrow, python-docx, or OCR dependency is used.
+
+The resulting directory is directly accepted by `runtime.trainer.train_pretrain --data_path`.

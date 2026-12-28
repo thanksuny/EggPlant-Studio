@@ -68,6 +68,14 @@ def main():
     if checkpoint:
         if checkpoint['config']['hidden_size'] != args.hidden_size or checkpoint['config']['num_loops'] != args.num_loops:
             raise ValueError('Checkpoint architecture does not match requested configuration')
+        compatibility = {
+            'tokenizer_hash': dataset.manifest.get('tokenizer_sha256'),
+            'vocab_size': config.vocab_size,
+            'max_seq_len': dataset.manifest.get('max_length'),
+        }
+        for key, current in compatibility.items():
+            if checkpoint.get(key) is not None and checkpoint[key] != current:
+                raise ValueError(f'Checkpoint {key} mismatch: {checkpoint[key]} != {current}')
         if checkpoint['dataset_manifest']['sources'] != dataset.manifest['sources']:
             raise ValueError('Checkpoint dataset does not match current dataset')
         model.load_state_dict(checkpoint['model'], strict=True)
