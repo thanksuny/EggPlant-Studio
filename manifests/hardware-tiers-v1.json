@@ -1,0 +1,242 @@
+{
+  "status": "computed-estimates",
+  "scenario": "16.65M model, FP32 master weights, sequence length 128, unified progressive QAT",
+  "calibration": {
+    "cpu_fp32_batch8_peak_mib": 1231,
+    "cpu_fast4_batch8_peak_mib": 916,
+    "cpu_qat_batch8_peak_mib": 1529,
+    "cpu_fp32_batch8_estimate_mib": 1280,
+    "cpu_qat_batch8_estimate_mib": 1620,
+    "cuda_measured": false
+  },
+  "results": {
+    "cpu-8gb": {
+      "25": {
+        "status": "unavailable",
+        "reason": "Resource budget 512 MiB is below the estimated minimum 990 MiB"
+      },
+      "50": {
+        "device": "cpu",
+        "batch_size": 1,
+        "accumulation_steps": 8,
+        "effective_batch_size": 8,
+        "num_threads": 4,
+        "estimated_peak_mib": 990,
+        "budget_mib": 1024,
+        "learning_rate_scale": 1.0
+      },
+      "75": {
+        "device": "cpu",
+        "batch_size": 4,
+        "accumulation_steps": 2,
+        "effective_batch_size": 8,
+        "num_threads": 6,
+        "estimated_peak_mib": 1260,
+        "budget_mib": 1536,
+        "learning_rate_scale": 1.0
+      },
+      "100": {
+        "device": "cpu",
+        "batch_size": 8,
+        "accumulation_steps": 1,
+        "effective_batch_size": 8,
+        "num_threads": 8,
+        "estimated_peak_mib": 1620,
+        "budget_mib": 2048,
+        "learning_rate_scale": 1.0
+      }
+    },
+    "cpu-16gb": {
+      "25": {
+        "device": "cpu",
+        "batch_size": 1,
+        "accumulation_steps": 8,
+        "effective_batch_size": 8,
+        "num_threads": 2,
+        "estimated_peak_mib": 990,
+        "budget_mib": 1024,
+        "learning_rate_scale": 1.0
+      },
+      "50": {
+        "device": "cpu",
+        "batch_size": 8,
+        "accumulation_steps": 1,
+        "effective_batch_size": 8,
+        "num_threads": 4,
+        "estimated_peak_mib": 1620,
+        "budget_mib": 2048,
+        "learning_rate_scale": 1.0
+      },
+      "75": {
+        "device": "cpu",
+        "batch_size": 8,
+        "accumulation_steps": 1,
+        "effective_batch_size": 8,
+        "num_threads": 6,
+        "estimated_peak_mib": 1620,
+        "budget_mib": 3072,
+        "learning_rate_scale": 1.0
+      },
+      "100": {
+        "device": "cpu",
+        "batch_size": 8,
+        "accumulation_steps": 1,
+        "effective_batch_size": 8,
+        "num_threads": 8,
+        "estimated_peak_mib": 1620,
+        "budget_mib": 4096,
+        "learning_rate_scale": 1.0
+      }
+    },
+    "cpu-32gb": {
+      "25": {
+        "device": "cpu",
+        "batch_size": 8,
+        "accumulation_steps": 1,
+        "effective_batch_size": 8,
+        "num_threads": 2,
+        "estimated_peak_mib": 1620,
+        "budget_mib": 2048,
+        "learning_rate_scale": 1.0
+      },
+      "50": {
+        "device": "cpu",
+        "batch_size": 8,
+        "accumulation_steps": 1,
+        "effective_batch_size": 8,
+        "num_threads": 4,
+        "estimated_peak_mib": 1620,
+        "budget_mib": 4096,
+        "learning_rate_scale": 1.0
+      },
+      "75": {
+        "device": "cpu",
+        "batch_size": 8,
+        "accumulation_steps": 1,
+        "effective_batch_size": 8,
+        "num_threads": 6,
+        "estimated_peak_mib": 1620,
+        "budget_mib": 6144,
+        "learning_rate_scale": 1.0
+      },
+      "100": {
+        "device": "cpu",
+        "batch_size": 8,
+        "accumulation_steps": 1,
+        "effective_batch_size": 8,
+        "num_threads": 8,
+        "estimated_peak_mib": 1620,
+        "budget_mib": 8192,
+        "learning_rate_scale": 1.0
+      }
+    },
+    "cuda-2gb": {
+      "25": {
+        "status": "unavailable",
+        "reason": "Resource budget 460 MiB is below the estimated minimum 1200 MiB"
+      },
+      "50": {
+        "status": "unavailable",
+        "reason": "Resource budget 921 MiB is below the estimated minimum 1200 MiB"
+      },
+      "75": {
+        "device": "cuda",
+        "batch_size": 2,
+        "accumulation_steps": 4,
+        "effective_batch_size": 8,
+        "num_threads": 6,
+        "estimated_peak_mib": 1300,
+        "budget_mib": 1382,
+        "learning_rate_scale": 1.0
+      },
+      "100": {
+        "device": "cuda",
+        "batch_size": 4,
+        "accumulation_steps": 2,
+        "effective_batch_size": 8,
+        "num_threads": 8,
+        "estimated_peak_mib": 1500,
+        "budget_mib": 1843,
+        "learning_rate_scale": 1.0
+      }
+    },
+    "cuda-4gb": {
+      "25": {
+        "status": "unavailable",
+        "reason": "Resource budget 921 MiB is below the estimated minimum 1200 MiB"
+      },
+      "50": {
+        "device": "cuda",
+        "batch_size": 4,
+        "accumulation_steps": 2,
+        "effective_batch_size": 8,
+        "num_threads": 4,
+        "estimated_peak_mib": 1500,
+        "budget_mib": 1843,
+        "learning_rate_scale": 1.0
+      },
+      "75": {
+        "device": "cuda",
+        "batch_size": 16,
+        "accumulation_steps": 1,
+        "effective_batch_size": 16,
+        "num_threads": 6,
+        "estimated_peak_mib": 2700,
+        "budget_mib": 2764,
+        "learning_rate_scale": 1.414214
+      },
+      "100": {
+        "device": "cuda",
+        "batch_size": 16,
+        "accumulation_steps": 1,
+        "effective_batch_size": 16,
+        "num_threads": 8,
+        "estimated_peak_mib": 2700,
+        "budget_mib": 3686,
+        "learning_rate_scale": 1.414214
+      }
+    },
+    "cuda-8gb": {
+      "25": {
+        "device": "cuda",
+        "batch_size": 4,
+        "accumulation_steps": 2,
+        "effective_batch_size": 8,
+        "num_threads": 2,
+        "estimated_peak_mib": 1500,
+        "budget_mib": 1843,
+        "learning_rate_scale": 1.0
+      },
+      "50": {
+        "device": "cuda",
+        "batch_size": 16,
+        "accumulation_steps": 1,
+        "effective_batch_size": 16,
+        "num_threads": 4,
+        "estimated_peak_mib": 2700,
+        "budget_mib": 3686,
+        "learning_rate_scale": 1.414214
+      },
+      "75": {
+        "device": "cuda",
+        "batch_size": 32,
+        "accumulation_steps": 1,
+        "effective_batch_size": 32,
+        "num_threads": 6,
+        "estimated_peak_mib": 4300,
+        "budget_mib": 5529,
+        "learning_rate_scale": 2.0
+      },
+      "100": {
+        "device": "cuda",
+        "batch_size": 32,
+        "accumulation_steps": 1,
+        "effective_batch_size": 32,
+        "num_threads": 8,
+        "estimated_peak_mib": 4300,
+        "budget_mib": 7372,
+        "learning_rate_scale": 2.0
+      }
+    }
+  }
+}

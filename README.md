@@ -22,6 +22,10 @@ The runtime prototype now includes:
 - Ed25519-signed manifests, resumable downloads, SHA256 checks, and safe component unpacking
 - Native Rust agent with detached training, stop-file recovery, and login recovery
 - Minimal Tauri desktop UI with corpus drag-and-drop, task status, and chat
+- Automatic CPU/CUDA detection and 25/50/75/100% training resource tiers
+- One-stage 20/80 general/user pretraining and alignment with progressive loop depth
+- Joint QAT, 2-bit packing, selectable 4/8-layer inference, and two-stage thinking
+- Streaming mixed-corpus tokenizer training with full UTF-8 byte coverage
 - Automatic shared Python environment bootstrap with only ten locked packages
 - Reference parity tests and self-contained Windows CI smoke tests
 
@@ -62,6 +66,24 @@ python -m runtime.trainer.train_pretrain \
 
 Add `--resume` to continue from the latest checkpoint. Creating the file passed through `--stop_file` requests a checkpointed stop.
 
+## Automatic training resources
+
+The pipeline detects CPU threads, system RAM, CUDA availability, and VRAM. Select a resource level with `--resource_level 25`, `50`, `75`, or `100`; `50` is the default for interactive use.
+
+```bash
+python -m runtime.hardware --resource_level 50 --pipeline standard --pretty
+python -m runtime.pipeline \
+  --pretrain_jsonl input.jsonl \
+  --sft_jsonl conversations.jsonl \
+  --work_dir .work/run \
+  --resource_level 50 \
+  --device auto
+```
+
+CPU planning uses small batches with gradient accumulation when memory is limited. GPU planning selects larger batches from the VRAM budget. Peak-memory values are calibrated estimates; the resource level controls budgets and CPU threads rather than guaranteeing instantaneous hardware utilization. Explicit `--batch_size`, `--accumulation_steps`, and `--num_threads` values override automatic planning; manual batch configurations that exceed the estimate are marked `over_budget`. CUDA training currently requires a CUDA-enabled PyTorch runtime; other GPUs use the CPU path.
+
+The selected plan is saved to `resource_plan.json` and included in desktop task status. Desktop users can adjust the same level from the settings-page slider without using a terminal. `manifests/hardware-tiers-v1.json` contains computed QAT examples for 8/16/32 GB system RAM and 2/4/8 GB VRAM.
+
 ## Native desktop build
 
 ```powershell
@@ -85,6 +107,8 @@ python -m runtime.tokenizer.train_bpe \
 ```
 
 `runtime/tokenizer/scaling` experiments compare token density, truncation, parameter count, and fixed-sequence compute. Changing the tokenizer creates a new model architecture and cannot reuse existing embedding or output weights.
+
+Add `--documents <file-or-directory...>` to train with approximately 80% user documents and 20% general corpus using bounded 4096-character shards. The trainer supports cyclic sampling with a finite shard limit and includes all 256 byte-level base characters for arbitrary UTF-8 coverage. See `manifests/tokenizer-universal-v1.json` for the latest mixed-corpus evaluation.
 
 ### Local tokenizer scaling measurements
 

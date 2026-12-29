@@ -18,9 +18,17 @@ struct StartRequest {
     sft: Option<PathBuf>,
     #[serde(default)]
     documents: Vec<PathBuf>,
+    #[serde(default)]
     threads: u32,
+    #[serde(default = "default_resource_level", rename = "resourceLevel")]
+    resource_level: u32,
+    #[serde(default = "default_device")]
+    device: String,
     qat: bool,
 }
+
+fn default_resource_level() -> u32 { 50 }
+fn default_device() -> String { "auto".into() }
 
 #[derive(Deserialize)]
 struct ChatRequest {
@@ -48,7 +56,52 @@ fn defaults() -> Value {
         "agent": agent,
         "work": work,
         "shared": shared,
+        "resource_level": 50,
+        "device": "auto",
     })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PlanRequest {
+    project: PathBuf,
+    python: PathBuf,
+    #[serde(default = "default_resource_level")]
+    resource_level: u32,
+    #[serde(default)]
+    qat: bool,
+    #[serde(default = "default_pipeline")]
+    pipeline: String,
+    #[serde(default = "default_device")]
+    device: String,
+    #[serde(default)]
+    threads: u32,
+}
+
+fn default_pipeline() -> String { "standard".into() }
+
+#[tauri::command]
+fn training_plan(request: PlanRequest) -> Result<Value, String> {
+    let mut command = Command::new(request.python);
+    command
+        .arg("-m").arg("runtime.hardware")
+        .arg("--resource_level").arg(request.resource_level.to_string())
+        .arg("--pipeline").arg(request.pipeline)
+        .arg("--device").arg(request.device)
+        .env("PYTHONUTF8", "1")
+        .current_dir(request.project);
+    if request.threads > 0 {
+        command.arg("--num_threads").arg(request.threads.to_string());
+    }
+    if request.qat {
+        command.arg("--qat");
+    }
+    let output = command.output().map_err(|e| e.to_string())?;
+    if output.status.success() {
+        serde_json::from_str(&String::from_utf8_lossy(&output.stdout)).map_err(|e| e.to_string())
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).to_string())
+    }
 }
 
 #[tauri::command]
@@ -121,6 +174,8 @@ fn start_training(request: StartRequest) -> Result<String, String> {
         "sft": request.sft,
         "documents": documents,
         "threads": request.threads,
+        "resource_level": request.resource_level,
+        "device": request.device,
         "qat": request.qat,
     });
     let job_path = request.work.join("job.json");
@@ -150,6 +205,11 @@ fn training_status(work: PathBuf) -> Result<String, String> {
     if let Ok(text) = fs::read_to_string(work.join("progress.json")) {
         if let Ok(progress) = serde_json::from_str::<Value>(&text) {
             status["progress"] = progress;
+        }
+    }
+    if let Ok(text) = fs::read_to_string(work.join("resource_plan.json")) {
+        if let Ok(plan) = serde_json::from_str::<Value>(&text) {
+            status["resource_plan"] = plan;
         }
     }
     Ok(status.to_string())
@@ -195,7 +255,7 @@ async fn chat(request: ChatRequest) -> Result<String, String> {
 
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![defaults, classify_corpus, start_training, training_status, stop_training, chat])
+        .invoke_handler(tauri::generate_handler![defaults, training_plan, classify_corpus, start_training, training_status, stop_training, chat])
         .run(tauri::generate_context!())
         .expect("error while running EggPlant");
 }

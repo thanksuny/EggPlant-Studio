@@ -14,6 +14,7 @@ if str(PROJECT) not in sys.path:
 
 from runtime.data import write_pretrain_dataset, write_sft_dataset
 from runtime.data.binary_pretrain import file_hash
+from runtime.hardware import training_report
 from runtime.tokenizer import MiniMindTokenizer
 
 
@@ -33,8 +34,11 @@ def main():
     parser.add_argument('--documents')
     parser.add_argument('--work_dir', required=True)
     parser.add_argument('--epochs', type=int, default=1)
-    parser.add_argument('--batch_size', type=int, default=8)
-    parser.add_argument('--num_threads', type=int, default=2)
+    parser.add_argument('--batch_size', type=int)
+    parser.add_argument('--accumulation_steps', type=int)
+    parser.add_argument('--num_threads', type=int)
+    parser.add_argument('--resource_level', type=int, default=50)
+    parser.add_argument('--device', choices=('auto', 'cpu', 'cuda'), default='auto')
     parser.add_argument('--validation_every', type=int, default=0)
     parser.add_argument('--stop_file', default='')
     parser.add_argument('--qat', action='store_true')
@@ -44,6 +48,21 @@ def main():
     parser.add_argument('--single_turn', action='store_true')
     parser.add_argument('--mask_incomplete', action='store_true')
     args = parser.parse_args()
+    report = training_report(
+        resource_level=args.resource_level,
+        pipeline='unified' if args.unified else 'standard',
+        qat=args.qat,
+        device=args.device,
+        batch_size=args.batch_size,
+        accumulation_steps=args.accumulation_steps,
+        num_threads=args.num_threads,
+    )
+    plan = report['plan']
+    args.device = plan['device']
+    args.batch_size = plan['batch_size']
+    args.accumulation_steps = plan['accumulation_steps']
+    args.num_threads = plan['num_threads']
+    learning_rate_scale = plan['learning_rate_scale']
     work = Path(args.work_dir).resolve()
     work.mkdir(parents=True, exist_ok=True)
     state_path = work / 'pipeline.json'
@@ -51,8 +70,8 @@ def main():
         parser.error('Provide documents or pretrain JSONL')
     if args.unified and (not args.general_pretrain_jsonl or not args.general_sft_jsonl):
         parser.error('Unified training requires general pretrain and SFT JSONL')
-    if args.unified and (args.epochs < 1 or args.batch_size < 1):
-        parser.error('epochs and batch_size must be positive')
+    if args.unified and args.epochs < 1:
+        parser.error('epochs must be positive')
     inputs = {
         'pretrain': str(Path(args.pretrain_jsonl).resolve()) if args.pretrain_jsonl else None,
         'sft': str(Path(args.sft_jsonl).resolve()) if args.sft_jsonl else None,
@@ -93,6 +112,10 @@ def main():
             'stages': {name: 'pending' for name in stage_names},
         }
         atomic_state(state_path, state)
+    state['resource_plan'] = report
+    atomic_state(state_path, state)
+    atomic_state(work / 'resource_plan.json', report)
+    print(json.dumps({'resource_plan': plan}, ensure_ascii=False), flush=True)
     if args.qat and inputs['sft'] and not args.unified:
         for name in ('qat', 'pack'):
             state['stages'].setdefault(name, 'pending')
@@ -155,11 +178,13 @@ def main():
             return True
         output.mkdir(parents=True, exist_ok=True)
         checkpoints.mkdir(parents=True, exist_ok=True)
+        learning_rate = (5e-4 if stage == 'pretrain' else 1e-5) * learning_rate_scale
         command = [
             sys.executable, '-m', module,
             '--data_path', str(data), '--output_dir', str(output), '--checkpoint_dir', str(checkpoints),
             '--epochs', str(args.epochs), '--batch_size', str(args.batch_size),
-            '--num_threads', str(args.num_threads), '--log_interval', '100',
+            '--num_threads', str(args.num_threads), '--accumulation_steps', str(args.accumulation_steps),
+            '--device', args.device, '--learning_rate', str(learning_rate), '--log_interval', '100',
         ] + extra
         command += [
             '--progress_file', str(work / 'progress.json'), '--stage_name', stage,
@@ -223,8 +248,9 @@ def main():
             '--user_lm', str(user_pretrain),
             '--output_dir', str(artifact.parent), '--checkpoint_dir', str(checkpoints),
             '--steps', str(steps), '--batch_size', str(args.batch_size),
-            '--num_threads', str(args.num_threads), '--loop_schedule', 'progressive',
-            '--progress_file', str(work / 'progress.json'), '--log_interval', '100',
+            '--num_threads', str(args.num_threads), '--accumulation_steps', str(args.accumulation_steps),
+            '--device', args.device, '--learning_rate', str(5e-4 * learning_rate_scale),
+            '--loop_schedule', 'progressive', '--progress_file', str(work / 'progress.json'), '--log_interval', '100',
         ]
         if inputs['sft']:
             command += ['--user_sft', str(user_sft)]
@@ -238,6 +264,9 @@ def main():
         state['stages']['unified'] = 'running'
         state['training_plan'] = {
             'steps': steps, 'batch_size': args.batch_size, 'samples': steps * args.batch_size,
+            'accumulation_steps': args.accumulation_steps, 'effective_batch_size': plan['effective_batch_size'],
+            'device': args.device, 'resource_level': args.resource_level,
+            'estimated_peak_mib': plan['estimated_peak_mib'], 'budget_mib': plan['budget_mib'],
             'user_records_per_epoch': user_records, 'epochs': args.epochs,
             'user_sample_ratio': 0.8, 'general_sample_ratio': 0.2,
             'loop_schedule': 'progressive', 'qat': args.qat,

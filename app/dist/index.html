@@ -47,9 +47,14 @@
       <h2>设置</h2>
       <div class="card">
         <label>工作目录<input id="work"></label>
+        <label class="resource-label">训练资源占用 <output id="resource-value">50%</output></label>
+        <input id="resource-level" class="resource-slider" type="range" min="25" max="100" step="25" value="50">
+        <div id="hardware-summary" class="hardware">正在检测电脑配置…</div>
+        <div id="plan-summary" class="hardware"></div>
         <details>
           <summary>高级</summary>
-          <label>训练线程<input id="threads" type="number" min="1" max="8" value="2"></label>
+          <label>训练线程（0 为自动）<input id="threads" type="number" min="0" max="32" value="0"></label>
+          <label>计算设备<select id="device"><option value="auto">自动选择</option><option value="cpu">CPU</option><option value="cuda">CUDA GPU</option></select></label>
           <label>项目目录<input id="project"></label>
           <label>Python<input id="python"></label>
           <label>Agent<input id="agent"></label>

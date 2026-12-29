@@ -56,6 +56,8 @@ def main():
         assert 'paused with a committed checkpoint' in run(command)
         state = json.loads((run_dir / 'pipeline.json').read_text(encoding='utf-8'))
         assert state['status'] == 'running' and state['training_plan']['steps'] == 5
+        assert state['training_plan']['device'] == 'cpu'
+        assert state['training_plan']['batch_size'] == 2 and state['training_plan']['accumulation_steps'] == 1
         checkpoint, _ = CheckpointStore(run_dir / 'checkpoints' / 'unified').load()
         assert checkpoint['step'] == 1
         stop.unlink()

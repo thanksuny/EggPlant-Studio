@@ -55,6 +55,7 @@ def parse_args():
     parser.add_argument('--num_hidden_layers', type=int, default=8)
     parser.add_argument('--num_loops', type=int, default=2)
     parser.add_argument('--num_threads', type=int, default=2)
+    parser.add_argument('--device', default='cpu')
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--loop_schedule', choices=('full', 'fast', 'random', 'progressive'), default='random')
     parser.add_argument('--fast_loop_probability', type=float, default=0.25)
@@ -86,6 +87,7 @@ def main():
     config = MiniMindConfig(hidden_size=args.hidden_size, num_hidden_layers=args.num_hidden_layers,
                             num_loops=args.num_loops, use_moe=False, use_bitlinear=args.use_bitlinear)
     model, _ = init_model(config, args.tokenizer_path, args.from_weight or None)
+    model = model.to(args.device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
     store = CheckpointStore(args.checkpoint_dir)
     start_step = 0
@@ -131,7 +133,7 @@ def main():
         store.save(state)
         model.train()
 
-    loader = DataLoader(dataset, batch_size=args.batch_size, num_workers=0, pin_memory=False,
+    loader = DataLoader(dataset, batch_size=args.batch_size, num_workers=0, pin_memory=args.device == 'cuda',
                         sampler=range(start_step * args.batch_size, args.steps * args.batch_size))
     started = time.perf_counter()
     processed_tokens = 0
@@ -140,6 +142,8 @@ def main():
     model.train()
     optimizer.zero_grad(set_to_none=True)
     for step, (input_ids, labels) in enumerate(loader, start=start_step + 1):
+        input_ids = input_ids.to(args.device, non_blocking=args.device == 'cuda')
+        labels = labels.to(args.device, non_blocking=args.device == 'cuda')
         learning_rate = get_lr(step, args.steps, args.learning_rate, args.warmup_ratio)
         for group in optimizer.param_groups:
             group['lr'] = learning_rate

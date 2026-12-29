@@ -40,6 +40,12 @@ def main():
     assert packed.exists() and packed.stat().st_size < 20_000_000
     progress = json.loads((work / 'run' / 'progress.json').read_text(encoding='utf-8'))
     assert progress['overall_percent'] == 100.0
+    resource = json.loads((work / 'run' / 'resource_plan.json').read_text(encoding='utf-8'))
+    assert resource['plan']['device'] == 'cpu'
+    assert resource['plan']['batch_size'] == 4 and resource['plan']['accumulation_steps'] == 1
+    assert resource['plan']['num_threads'] == 2 and resource['plan']['learning_rate_scale'] == 1.0
+    assert resource['plan']['effective_batch_size'] == 4
+    assert state['resource_plan'] == resource
     first_mtime = artifact.stat().st_mtime_ns
     subprocess.run(command, cwd=ROOT, check=True)
     assert artifact.stat().st_mtime_ns == first_mtime

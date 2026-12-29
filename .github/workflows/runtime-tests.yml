@@ -38,3 +38,21 @@ jobs:
         run: python tests/test_document_pipeline.py
       - name: Run progress reporting test
         run: python tests/test_progress.py
+      - name: Run hardware planning test
+        run: python tests/test_hardware.py
+      - name: Run automatic resource pipeline test
+        run: python tests/test_auto_pipeline.py
+      - name: Run unified training tests
+        run: |
+          python tests/test_unified_smoke.py
+          python tests/test_progressive_schedule.py
+          python tests/test_unified_pipeline.py
+          python tests/test_unified_qat_pipeline.py
+      - name: Run inference architecture tests
+        run: |
+          python tests/test_inference_modes.py
+          python tests/test_structured_thinking.py
+      - name: Run SFT and universal tokenizer tests
+        run: |
+          python tests/test_sft_turns.py
+          python tests/test_tokenizer_universal.py

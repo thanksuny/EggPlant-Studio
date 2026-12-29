@@ -33,6 +33,7 @@ def parse_args():
     parser.add_argument('--num_hidden_layers', type=int, default=8)
     parser.add_argument('--num_loops', type=int, default=2)
     parser.add_argument('--num_threads', type=int, default=2)
+    parser.add_argument('--device', default='cpu')
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--log_interval', type=int, default=100)
     parser.add_argument('--save_interval', type=int, default=40)
@@ -60,6 +61,7 @@ def main():
         use_bitlinear=args.use_bitlinear,
     )
     model, _ = init_model(config, args.tokenizer_path, args.from_weight or None)
+    model = model.to(args.device)
     dataset = BinarySFTDataset(args.data_path)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
     checkpoint_path = Path(args.checkpoint_dir) / f'full_sft_{args.hidden_size}_resume.pth'
@@ -110,10 +112,12 @@ def main():
         indices = torch.randperm(len(dataset)).tolist()
         skip = start_step if epoch == start_epoch else 0
         sampler = SkipBatchSampler(indices, args.batch_size, skip)
-        loader = DataLoader(dataset, batch_sampler=sampler, num_workers=0, pin_memory=False)
+        loader = DataLoader(dataset, batch_sampler=sampler, num_workers=0, pin_memory=args.device == 'cuda')
         iterations = len(loader) + skip
         model.train()
         for step, (input_ids, labels) in enumerate(loader, start=skip + 1):
+            input_ids = input_ids.to(args.device, non_blocking=args.device == 'cuda')
+            labels = labels.to(args.device, non_blocking=args.device == 'cuda')
             learning_rate = get_lr(epoch * iterations + step, args.epochs * iterations, args.learning_rate, args.warmup_ratio)
             for group in optimizer.param_groups:
                 group['lr'] = learning_rate

@@ -4,6 +4,38 @@ const corpus = { pretrain: null, sft: null, documents: [] };
 const settings = {};
 let modelReady = false;
 
+function formatMib(value) {
+  return value >= 1024 ? `${(value / 1024).toFixed(1)} GiB` : `${value} MiB`;
+}
+
+async function refreshTrainingPlan() {
+  const level = Number(document.querySelector('#resource-level').value);
+  document.querySelector('#resource-value').value = `${level}%`;
+  try {
+    const report = await invoke('training_plan', { request: {
+      project: settings.project,
+      python: settings.python,
+      resourceLevel: level,
+      qat: true,
+      pipeline: 'standard',
+      device: document.querySelector('#device').value,
+      threads: Number(document.querySelector('#threads').value),
+    }});
+    const hardware = report.hardware;
+    const plan = report.plan;
+    document.querySelector('#hardware-summary').textContent = hardware.cuda_available
+      ? `${hardware.cpu} · ${hardware.logical_threads} 线程 · ${formatMib(hardware.ram_mib)} 内存\n${hardware.gpu} · ${formatMib(hardware.vram_mib)} 显存`
+      : `${hardware.cpu} · ${hardware.logical_threads} 线程 · ${formatMib(hardware.ram_mib)} 内存\n${hardware.gpu ? `${hardware.gpu} · CUDA 训练运行时不可用，训练使用 CPU` : '未检测到可用 CUDA GPU，训练将使用 CPU'}`;
+    document.querySelector('#plan-summary').textContent = `${plan.device === 'cuda' ? 'CUDA GPU' : 'CPU'} · 微批次 ${plan.batch_size} · 梯度累积 ${plan.accumulation_steps} · ${plan.num_threads} 线程\n估算峰值 ${formatMib(plan.estimated_peak_mib)} / 预算 ${formatMib(plan.budget_mib)}`;
+  } catch (error) {
+    document.querySelector('#hardware-summary').textContent = String(error);
+    document.querySelector('#plan-summary').textContent = '';
+  }
+}
+document.querySelector('#resource-level').onchange = refreshTrainingPlan;
+document.querySelector('#threads').onchange = refreshTrainingPlan;
+document.querySelector('#device').onchange = refreshTrainingPlan;
+
 function showPage(id) {
   document.querySelectorAll('.page').forEach(page => page.classList.toggle('hidden', page.id !== id));
   document.querySelectorAll('.nav').forEach(button => button.classList.toggle('active', button.dataset.page === id));
@@ -48,6 +80,8 @@ document.querySelector('#start').onclick = async () => {
       sft: corpus.sft,
       documents: corpus.documents,
       threads: Number(document.querySelector('#threads').value),
+      resourceLevel: Number(document.querySelector('#resource-level').value),
+      device: document.querySelector('#device').value,
       qat: true,
     }});
     showPage('tasks');
@@ -111,12 +145,15 @@ document.querySelector('#chat-form').onsubmit = async event => {
 
 async function initialize() {
   Object.assign(settings, await invoke('defaults'));
+  document.querySelector('#device').value = settings.device || 'auto';
+  document.querySelector('#resource-level').value = settings.resource_level || 50;
   for (const id of ['project', 'python', 'agent', 'work']) {
     const element = document.querySelector(`#${id}`);
     element.value = settings[id] || '';
     element.onchange = () => settings[id] = element.value;
   }
   await refreshStatus();
+  await refreshTrainingPlan();
   if (!modelReady) showPage('data');
 }
 initialize();
