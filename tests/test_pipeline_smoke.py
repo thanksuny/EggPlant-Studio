@@ -55,10 +55,11 @@ def main():
     ids = torch.tensor([tokenizer.encode('茄子是一种')])
     output = model.generate(inputs=ids, max_new_tokens=2, do_sample=False, eos_token_id=None)
     assert output.shape[1] == ids.shape[1] + 2
-    subprocess.run([
+    result = subprocess.run([
         sys.executable, '-m', 'runtime.inference_packed', '--model', str(packed),
         '--prompt', '你好', '--max_new_tokens', '2', '--num_threads', '2',
-    ], cwd=ROOT, check=True, capture_output=True)
+    ], cwd=ROOT, check=False, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + '\n' + result.stderr
     print(json.dumps({'status': 'ok', 'artifact_bytes': artifact.stat().st_size, 'packed_bytes': packed.stat().st_size, 'generated_tokens': output.shape[1]}))
 
 
