@@ -62,6 +62,9 @@ def benchmark_generation(engine, new_tokens, repeats):
                                max_new_tokens=48, stop_at_eos=False)
     results['quality'] = {
         'effective_layers': thinking['effective_layers'], 'thinking_complete': thinking['thinking_complete'],
+        'thinking_closed_by_budget': thinking['thinking_closed_by_budget'],
+        'structured_thinking': thinking['structured_thinking'],
+        'answer_tokens': thinking.get('answer_tokens', thinking['new_tokens']),
         'reasoning': thinking['reasoning'], 'text': thinking['text'],
         'end_to_end_tokens_per_second': thinking['end_to_end_tokens_per_second'],
     }
@@ -109,6 +112,7 @@ def main():
         'speed_comparison': speed_comparison,
         'weight_compression': round(results['fp32']['artifact_bytes'] / results['2bit']['artifact_bytes'], 4),
         'thinking_complete': {label: result['generation']['quality']['thinking_complete'] for label, result in results.items()},
+        'thinking_closed_by_budget': {label: result['generation']['quality']['thinking_closed_by_budget'] for label, result in results.items()},
     }
     output = args.work_dir / 'inference' / ('generation.json' if args.generation_only else 'benchmark.json')
     output.write_text(json.dumps({'runs': results, 'summary': summary}, ensure_ascii=False, indent=2), encoding='utf-8')
