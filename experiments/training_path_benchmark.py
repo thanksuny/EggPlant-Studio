@@ -1,6 +1,7 @@
 import argparse
 import ctypes
 from ctypes import wintypes
+from functools import partial
 import itertools
 import json
 import os
@@ -61,7 +62,7 @@ def peak_memory_tree(process):
                 if handle:
                     handles[child.pid] = handle
                     owned.append(handle)
-        time.sleep(0.05)
+        time.sleep(0.5)
     process.wait()
     try:
         return sum(peak_memory(handle) for handle in handles.values()), sorted(handles)
@@ -76,7 +77,7 @@ def copy_rows(source, destination, start, count):
             output.write(line)
 
 
-def prepare(work, initial_seed):
+def prepare(work, initial_seed, single_turn=False, mask_incomplete=False):
     data = Path(os.environ.get('EGGPLANT_DATA', str(ROOT.parents[1] / 'data')))
     selections = {
         'general_lm': ('pretrain_t2t_mini.jsonl', 0),
@@ -86,10 +87,19 @@ def prepare(work, initial_seed):
     }
     tokenizer = MiniMindTokenizer(ROOT / 'runtime' / 'tokenizer')
     for name, (filename, start) in selections.items():
-        if not (work / name / 'manifest.json').exists():
+        manifest_path = work / name / 'manifest.json'
+        if manifest_path.exists():
+            manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+            compact = manifest.get('conversation_mode') == 'single-turn-compact-v1'
+            if name.endswith('_sft') and compact != single_turn:
+                raise ValueError('Dataset conversation mode changed; choose a new work directory')
+            if name.endswith('_sft') and manifest.get('mask_incomplete', False) != mask_incomplete:
+                raise ValueError('Dataset truncation policy changed; choose a new work directory')
+        else:
             source = work / (name + '.jsonl')
             copy_rows(data / filename, source, start, 256)
-            writer = write_sft_dataset if name.endswith('_sft') else write_pretrain_dataset
+            writer = partial(write_sft_dataset, single_turn=single_turn,
+                             mask_incomplete=mask_incomplete) if name.endswith('_sft') else write_pretrain_dataset
             writer([source], tokenizer, work / name, tokenizer_hash='official-6400')
     initial = work / 'initial.pth'
     metadata = work / 'initial.json'
@@ -107,7 +117,8 @@ def prepare(work, initial_seed):
     return {name: work / name for name in selections}
 
 
-def run_variant(work, sources, initial, name, schedule, sparse, steps, threads, index, seed, initial_seed, qat=False):
+def run_variant(work, sources, initial, name, schedule, sparse, steps, threads, index, seed, initial_seed, qat=False,
+                single_turn=False, mask_incomplete=False):
     run = work / 'runs' / f'{index:02d}-{name}'
     run.mkdir(parents=True, exist_ok=True)
     command = [
@@ -143,7 +154,8 @@ def run_variant(work, sources, initial, name, schedule, sparse, steps, threads, 
     result = {
         'name': name, 'schedule': schedule, 'sparse_loss': sparse, 'steps': steps,
         'threads': threads, 'batch_size': 8, 'sequence_length': 128,
-        'seed': seed, 'initial_seed': initial_seed, 'qat': qat,
+        'seed': seed, 'initial_seed': initial_seed, 'qat': qat, 'single_turn': single_turn,
+        'mask_incomplete': mask_incomplete,
         'wall_seconds': round(elapsed, 3), 'training_seconds': metrics['elapsed_seconds'],
         'samples_per_second': metrics['samples_per_second'], 'loss': metrics['loss'],
         'peak_mib': round(peak_mib, 3), 'memory_pids': memory_pids, 'fast_batch_ratio': metrics['fast_batch_ratio'],
@@ -166,10 +178,12 @@ def main():
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--initial_seed', type=int, default=2026)
     parser.add_argument('--qat', action='store_true')
+    parser.add_argument('--single_turn', action='store_true')
+    parser.add_argument('--mask_incomplete', action='store_true')
     parser.add_argument('--variants', nargs='+', default=['full', 'random', 'fast', 'full_sparse', 'random_sparse', 'fast_sparse', 'progressive'])
     args = parser.parse_args()
     args.work_dir.mkdir(parents=True, exist_ok=True)
-    sources = prepare(args.work_dir, args.initial_seed)
+    sources = prepare(args.work_dir, args.initial_seed, args.single_turn, args.mask_incomplete)
     variants = {
         'full': ('full', False), 'random': ('random', False), 'fast': ('fast', False),
         'full_sparse': ('full', True), 'random_sparse': ('random', True), 'fast_sparse': ('fast', True),
@@ -184,16 +198,19 @@ def main():
         metrics_path = args.work_dir / 'runs' / f'{index:02d}-{name}' / 'metrics.json'
         if metrics_path.exists():
             result = json.loads(metrics_path.read_text(encoding='utf-8'))
-            expected = (name, schedule, sparse, args.steps, args.threads, args.seed, args.initial_seed, args.qat)
+            expected = (name, schedule, sparse, args.steps, args.threads, args.seed, args.initial_seed,
+                        args.qat, args.single_turn, args.mask_incomplete)
             actual = (result['name'], result['schedule'], result['sparse_loss'], result['steps'], result['threads'],
-                      result.get('seed', 42), result.get('initial_seed', 2026), result.get('qat', False))
+                      result.get('seed', 42), result.get('initial_seed', 2026), result.get('qat', False),
+                      result.get('single_turn', False), result.get('mask_incomplete', False))
             if actual != expected:
                 raise ValueError(f'Cached experiment does not match requested settings: {metrics_path}')
             print(json.dumps({'status': 'cached', **result}, ensure_ascii=False), flush=True)
             results.append(result)
             continue
         results.append(run_variant(args.work_dir, sources, args.work_dir / 'initial.pth', name,
-                                   schedule, sparse, args.steps, args.threads, index, args.seed, args.initial_seed, args.qat))
+                                   schedule, sparse, args.steps, args.threads, index, args.seed, args.initial_seed,
+                                   args.qat, args.single_turn, args.mask_incomplete))
     output = args.work_dir / 'results.json'
     output.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding='utf-8')
     baseline = next((result for result in results if result['name'] == 'full'), None)

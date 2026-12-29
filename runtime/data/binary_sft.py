@@ -2,6 +2,7 @@ import hashlib
 import json
 import mmap
 import os
+import re
 import struct
 import warnings
 from datetime import datetime, timezone
@@ -27,7 +28,38 @@ def create_prompt(tokenizer, conversations):
     return tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=False, tools=tools)
 
 
-def encode_sample(tokenizer, conversations, max_length):
+def single_turn_samples(tokenizer, conversations, max_length):
+    system = conversations[0] if conversations and conversations[0].get('role') == 'system' else None
+    samples = []
+    for index, message in enumerate(conversations):
+        if message.get('role') != 'assistant' or index == 0 or conversations[index - 1].get('role') != 'user':
+            continue
+        assistant = dict(message)
+        content = assistant.get('content') or ''
+        if assistant.get('reasoning_content') is None and '</think>' in content:
+            assistant['reasoning_content'] = content.split('</think>')[0].rstrip('\n').split('<think>')[-1].lstrip('\n')
+            assistant['content'] = content.split('</think>')[-1].lstrip('\n')
+        reasoning = (assistant.get('reasoning_content') or '').strip()
+        parts = re.split(r'(?<=[。！？!?；;\n])', reasoning) if reasoning else []
+        def build_sample(count):
+            candidate = dict(assistant)
+            candidate['reasoning_content'] = ''.join(parts[:count]).strip()
+            return ([dict(system)] if system else []) + [dict(conversations[index - 1]), candidate]
+
+        if len(tokenizer.encode(create_prompt(tokenizer, build_sample(0)))) > max_length:
+            continue
+        low, high = 0, len(parts)
+        while low < high:
+            middle = (low + high + 1) // 2
+            if len(tokenizer.encode(create_prompt(tokenizer, build_sample(middle)))) <= max_length:
+                low = middle
+            else:
+                high = middle - 1
+        samples.append(build_sample(low))
+    return samples
+
+
+def encode_sample(tokenizer, conversations, max_length, mask_incomplete=False):
     prompt = create_prompt(tokenizer, conversations)
     input_ids = tokenizer.encode(prompt)[:max_length]
     input_ids += [tokenizer.pad_token_id] * (max_length - len(input_ids))
@@ -41,6 +73,8 @@ def encode_sample(tokenizer, conversations, max_length):
             end = start
             while end < max_length and input_ids[end:end + len(eos_id)] != eos_id:
                 end += 1
+            if mask_incomplete and end >= max_length:
+                break
             for position in range(start, min(end + len(eos_id), max_length)):
                 labels[position] = input_ids[position]
             index = end + len(eos_id) if end < max_length else max_length
@@ -53,7 +87,8 @@ def encode_sample(tokenizer, conversations, max_length):
     return input_ids, bytes(mask)
 
 
-def write_sft_dataset(inputs, tokenizer, output, max_length=128, validation_every=0, tokenizer_hash=None):
+def write_sft_dataset(inputs, tokenizer, output, max_length=128, validation_every=0, tokenizer_hash=None,
+                      single_turn=False, mask_incomplete=False):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     train_path = output / 'train.bin'
@@ -72,14 +107,16 @@ def write_sft_dataset(inputs, tokenizer, output, max_length=128, validation_ever
                         conversations = row['conversations']
                         if not isinstance(conversations, list):
                             raise TypeError('conversations must be a list')
-                        ids, mask = encode_sample(tokenizer, conversations, max_length)
+                        samples = single_turn_samples(tokenizer, conversations, max_length) if single_turn else [conversations]
+                        for sample in samples:
+                            ids, mask = encode_sample(tokenizer, sample, max_length, mask_incomplete)
+                            index = counts['train'] + counts['validation']
+                            target = validation_file if validation_every and index % validation_every == 0 else train_file
+                            target.write(struct.pack(f'<{max_length}h', *ids))
+                            target.write(mask)
+                            counts['validation' if target is validation_file else 'train'] += 1
                     except Exception as error:
                         raise ValueError(f'{input_path}:{line_number}: {error}') from error
-                    index = counts['train'] + counts['validation']
-                    target = validation_file if validation_every and index % validation_every == 0 else train_file
-                    target.write(struct.pack(f'<{max_length}h', *ids))
-                    target.write(mask)
-                    counts['validation' if target is validation_file else 'train'] += 1
             sources.append({'path': str(input_path.resolve()), 'bytes': input_path.stat().st_size, 'sha256': digest.hexdigest()})
         train_file.flush()
         validation_file.flush()
@@ -99,6 +136,10 @@ def write_sft_dataset(inputs, tokenizer, output, max_length=128, validation_ever
         'tokenizer_sha256': tokenizer_hash,
         'created_at': datetime.now(timezone.utc).isoformat(),
     }
+    if single_turn:
+        manifest['conversation_mode'] = 'single-turn-compact-v1'
+    if mask_incomplete:
+        manifest['mask_incomplete'] = True
     temporary = output / 'manifest.tmp'
     with open(temporary, 'w', encoding='utf-8') as handle:
         json.dump(manifest, handle, ensure_ascii=False, indent=2)

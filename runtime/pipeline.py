@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import time
+from functools import partial
 from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -40,6 +41,8 @@ def main():
     parser.add_argument('--unified', action='store_true')
     parser.add_argument('--general_pretrain_jsonl')
     parser.add_argument('--general_sft_jsonl')
+    parser.add_argument('--single_turn', action='store_true')
+    parser.add_argument('--mask_incomplete', action='store_true')
     args = parser.parse_args()
     work = Path(args.work_dir).resolve()
     work.mkdir(parents=True, exist_ok=True)
@@ -55,6 +58,10 @@ def main():
         'sft': str(Path(args.sft_jsonl).resolve()) if args.sft_jsonl else None,
         'documents': str(Path(args.documents).resolve()) if args.documents else None,
     }
+    if args.single_turn:
+        inputs['single_turn'] = True
+    if args.mask_incomplete:
+        inputs['mask_incomplete'] = True
     if args.unified:
         inputs.update({
             'mode': 'unified',
@@ -104,15 +111,23 @@ def main():
             manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
             if manifest['sources'][0]['sha256'] != expected_hash:
                 raise ValueError('Dataset source changed; choose a new work directory')
+            compact = bool(getattr(writer, 'keywords', {}).get('single_turn', False))
+            expected_mode = 'single-turn-compact-v1' if compact else None
+            if manifest.get('conversation_mode') != expected_mode:
+                raise ValueError('Dataset conversation mode changed; choose a new work directory')
+            mask_incomplete = bool(getattr(writer, 'keywords', {}).get('mask_incomplete', False))
+            if manifest.get('mask_incomplete', False) != mask_incomplete:
+                raise ValueError('Dataset truncation policy changed; choose a new work directory')
         else:
             destination.parent.mkdir(parents=True, exist_ok=True)
             writer([source], tokenizer, destination, max_length=128, validation_every=args.validation_every, tokenizer_hash=tokenizer_hash)
         state['stages'][stage] = 'complete'
         atomic_state(state_path, state)
 
+    sft_writer = partial(write_sft_dataset, single_turn=args.single_turn, mask_incomplete=args.mask_incomplete)
     if args.unified:
         prepare('general-pretrain-data', inputs['general_pretrain'], work / 'datasets' / 'general-pretrain', write_pretrain_dataset)
-        prepare('general-sft-data', inputs['general_sft'], work / 'datasets' / 'general-sft', write_sft_dataset)
+        prepare('general-sft-data', inputs['general_sft'], work / 'datasets' / 'general-sft', sft_writer)
     if inputs['documents']:
         if state['stages']['pretrain-data'] != 'complete':
             from runtime.ingest import ingest
@@ -124,7 +139,7 @@ def main():
     else:
         prepare('pretrain-data', inputs['pretrain'], work / 'datasets' / 'pretrain', write_pretrain_dataset)
     if inputs['sft']:
-        prepare('sft-data', inputs['sft'], work / 'datasets' / 'sft', write_sft_dataset)
+        prepare('sft-data', inputs['sft'], work / 'datasets' / 'sft', sft_writer)
 
     if args.unified:
         training_stages = ['unified']
