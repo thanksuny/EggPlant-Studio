@@ -1,3 +1,4 @@
+import codecs
 import csv
 import io
 import re
@@ -18,16 +19,14 @@ def detect_encoding(path):
         raise ValueError('UTF-16 documents are not supported; convert the file to UTF-8 or GBK')
     if sample.startswith(b'\xef\xbb\xbf'):
         return 'utf-8-sig'
-    try:
-        sample.decode('utf-8')
-        return 'utf-8'
-    except UnicodeDecodeError:
-        pass
-    try:
-        sample.decode('gb18030')
-        return 'gb18030'
-    except UnicodeDecodeError as error:
-        raise ValueError('Unable to detect UTF-8 or GBK encoding') from error
+    for encoding in ('utf-8', 'gb18030'):
+        try:
+            decoder = codecs.getincrementaldecoder(encoding)(errors='strict')
+            decoder.decode(sample, final=False)
+            return encoding
+        except UnicodeDecodeError:
+            pass
+    raise ValueError('Unable to detect UTF-8 or GBK encoding')
 
 
 def clean_text(text):
