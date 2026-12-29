@@ -8,6 +8,7 @@ from tokenizers import Tokenizer
 class MiniMindTokenizer:
     def __init__(self, directory):
         directory = Path(directory)
+        self.directory = directory
         self.backend = Tokenizer.from_file(str(directory / 'tokenizer.json'))
         config = json.loads((directory / 'tokenizer_config.json').read_text(encoding='utf-8'))
         self.bos_token = config['bos_token']
@@ -16,6 +17,7 @@ class MiniMindTokenizer:
         self.bos_token_id = self.backend.token_to_id(self.bos_token)
         self.eos_token_id = self.backend.token_to_id(self.eos_token)
         self.pad_token_id = self.backend.token_to_id(self.pad_token)
+        self.vocab_size = self.backend.get_vocab_size()
 
     def encode(self, text, add_special_tokens=False, max_length=None, truncation=False):
         ids = self.backend.encode(text, add_special_tokens=add_special_tokens).ids

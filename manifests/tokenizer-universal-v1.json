@@ -1,0 +1,40 @@
+{
+  "status": "local-experiment",
+  "evaluation_texts": 9904,
+  "training": {
+    "vocab_size": 4096,
+    "general_shards": 200,
+    "user_shards": 800,
+    "general_characters": 819200,
+    "user_characters": 3229262,
+    "user_cycles": 38,
+    "actual_user_shard_ratio": 0.8,
+    "actual_user_character_ratio": 0.7976515526143014,
+    "shard_chars": 4096,
+    "max_shards": 1000,
+    "cyclic": true
+  },
+  "results": {
+    "official-6400": {
+      "total_tokens": 871126,
+      "truncation_rate": 0.252827140549273,
+      "utf8_bytes_per_token": 3.939049000948198,
+      "roundtrip_mismatches": 0,
+      "special_token_filtered_texts": 5
+    },
+    "mixed-4096": {
+      "total_tokens": 919124,
+      "truncation_rate": 0.27463651050080773,
+      "utf8_bytes_per_token": 3.733346099111763,
+      "roundtrip_mismatches": 0,
+      "special_token_filtered_texts": 17
+    }
+  },
+  "comparison": {
+    "relative_tokens": 1.0550988031582114,
+    "truncation_rate_difference": 0.021809369951534707,
+    "embedding_params_saved": 1179648
+  },
+  "raw_report": ".work/tokenizer-universal/evaluation.json",
+  "quality_note": "BPB requires retrained models; token PPL is not compared across tokenizers."
+}

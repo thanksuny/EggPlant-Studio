@@ -19,12 +19,26 @@ struct Job {
     project: PathBuf,
     python: PathBuf,
     work: PathBuf,
-    pretrain: PathBuf,
-    sft: PathBuf,
+    #[serde(default)]
+    pretrain: Option<PathBuf>,
+    #[serde(default)]
+    sft: Option<PathBuf>,
+    #[serde(default)]
+    documents: Option<PathBuf>,
+    #[serde(default)]
     threads: u32,
+    #[serde(default = "default_resource_level")]
+    resource_level: u32,
+    #[serde(default = "default_device")]
+    device: String,
+    #[serde(default)]
+    batch_size: Option<u32>,
     #[serde(default)]
     qat: bool,
 }
+
+fn default_resource_level() -> u32 { 50 }
+fn default_device() -> String { "auto".into() }
 
 #[derive(Serialize, Deserialize)]
 struct Status {
@@ -111,18 +125,31 @@ fn spawn_pipeline(job: &Job) -> Result<Child, String> {
     let mut command = Command::new(&job.python);
     command
         .arg("-m").arg("runtime.pipeline")
-        .arg("--pretrain_jsonl").arg(&job.pretrain)
-        .arg("--sft_jsonl").arg(&job.sft)
         .arg("--work_dir").arg(&job.work)
         .arg("--epochs").arg("1")
-        .arg("--batch_size").arg("8")
-        .arg("--num_threads").arg(job.threads.to_string())
+        .arg("--resource_level").arg(job.resource_level.to_string())
+        .arg("--device").arg(&job.device)
         .arg("--stop_file").arg(job.work.join("training.stop"))
         .env("PYTHONUTF8", "1")
         .env("PYTHONUNBUFFERED", "1")
         .current_dir(&job.project)
         .stdout(Stdio::from(log))
         .stderr(Stdio::from(error));
+    if let Some(batch_size) = job.batch_size {
+        command.arg("--batch_size").arg(batch_size.to_string());
+    }
+    if job.threads > 0 {
+        command.arg("--num_threads").arg(job.threads.to_string());
+    }
+    if let Some(path) = &job.pretrain {
+        command.arg("--pretrain_jsonl").arg(path);
+    }
+    if let Some(path) = &job.sft {
+        command.arg("--sft_jsonl").arg(path);
+    }
+    if let Some(path) = &job.documents {
+        command.arg("--documents").arg(path);
+    }
     if job.qat {
         command.arg("--qat");
     }
@@ -280,5 +307,24 @@ fn main() -> Result<(), String> {
             Ok(())
         }
         _ => Err("Usage: eggplant-agent start|run --job job.json | status|stop --work directory | recover-all --root projects".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_job_uses_automatic_resources() {
+        let job: Job = serde_json::from_str(r#"{
+            "project": "project",
+            "python": "python",
+            "work": "work",
+            "threads": 0
+        }"#).unwrap();
+        assert_eq!(job.resource_level, 50);
+        assert_eq!(job.device, "auto");
+        assert_eq!(job.threads, 0);
+        assert!(job.batch_size.is_none());
     }
 }

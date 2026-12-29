@@ -13,6 +13,7 @@ if str(PROJECT) not in sys.path:
 
 from runtime.data import BinarySFTDataset
 from runtime.trainer.model import MiniMindConfig
+from runtime.trainer.progress import ProgressReporter
 from runtime.trainer.checkpoint import CheckpointStore
 from runtime.trainer.utils import SkipBatchSampler, build_checkpoint_state, get_lr, init_model, load_checkpoint, log, setup_seed
 
@@ -32,6 +33,7 @@ def parse_args():
     parser.add_argument('--num_hidden_layers', type=int, default=8)
     parser.add_argument('--num_loops', type=int, default=2)
     parser.add_argument('--num_threads', type=int, default=2)
+    parser.add_argument('--device', default='cpu')
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--log_interval', type=int, default=100)
     parser.add_argument('--save_interval', type=int, default=40)
@@ -39,11 +41,16 @@ def parse_args():
     parser.add_argument('--use_bitlinear', action='store_true')
     parser.add_argument('--resume', action='store_true')
     parser.add_argument('--stop_file', default='')
+    parser.add_argument('--progress_file', default='')
+    parser.add_argument('--stage_name', default='sft')
+    parser.add_argument('--stage_index', type=int, default=0)
+    parser.add_argument('--stage_count', type=int, default=1)
     return parser.parse_args()
 
 
 def main():
     args = parse_args()
+    reporter = ProgressReporter(args.progress_file, args.stage_name, args.stage_index, args.stage_count, args.epochs, args.batch_size) if args.progress_file else None
     torch.set_num_threads(args.num_threads)
     setup_seed(args.seed)
     config = MiniMindConfig(
@@ -54,6 +61,7 @@ def main():
         use_bitlinear=args.use_bitlinear,
     )
     model, _ = init_model(config, args.tokenizer_path, args.from_weight or None)
+    model = model.to(args.device)
     dataset = BinarySFTDataset(args.data_path)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
     checkpoint_path = Path(args.checkpoint_dir) / f'full_sft_{args.hidden_size}_resume.pth'
@@ -70,6 +78,14 @@ def main():
     if checkpoint:
         if checkpoint['config']['hidden_size'] != args.hidden_size or checkpoint['config']['num_loops'] != args.num_loops:
             raise ValueError('Checkpoint architecture does not match requested configuration')
+        compatibility = {
+            'tokenizer_hash': dataset.manifest.get('tokenizer_sha256'),
+            'vocab_size': config.vocab_size,
+            'max_seq_len': dataset.manifest.get('max_length'),
+        }
+        for key, current in compatibility.items():
+            if checkpoint.get(key) is not None and checkpoint[key] != current:
+                raise ValueError(f'Checkpoint {key} mismatch: {checkpoint[key]} != {current}')
         if checkpoint['dataset_manifest']['sources'] != dataset.manifest['sources']:
             raise ValueError('Checkpoint dataset does not match current dataset')
         model.load_state_dict(checkpoint['model'], strict=True)
@@ -96,10 +112,12 @@ def main():
         indices = torch.randperm(len(dataset)).tolist()
         skip = start_step if epoch == start_epoch else 0
         sampler = SkipBatchSampler(indices, args.batch_size, skip)
-        loader = DataLoader(dataset, batch_sampler=sampler, num_workers=0, pin_memory=False)
+        loader = DataLoader(dataset, batch_sampler=sampler, num_workers=0, pin_memory=args.device == 'cuda')
         iterations = len(loader) + skip
         model.train()
         for step, (input_ids, labels) in enumerate(loader, start=skip + 1):
+            input_ids = input_ids.to(args.device, non_blocking=args.device == 'cuda')
+            labels = labels.to(args.device, non_blocking=args.device == 'cuda')
             learning_rate = get_lr(epoch * iterations + step, args.epochs * iterations, args.learning_rate, args.warmup_ratio)
             for group in optimizer.param_groups:
                 group['lr'] = learning_rate
@@ -113,6 +131,8 @@ def main():
                 optimizer.step()
                 optimizer.zero_grad(set_to_none=True)
             stop_requested = args.stop_file and Path(args.stop_file).exists()
+            if reporter:
+                reporter.update(epoch, step, iterations, loss.item() * args.accumulation_steps, learning_rate, force=stop_requested or step == iterations)
             if step % args.log_interval == 0 or step == iterations:
                 elapsed = time.perf_counter() - started
                 log(f'Epoch:[{epoch + 1}/{args.epochs}]({step}/{iterations}), loss: {loss.item() * args.accumulation_steps:.4f}, lr: {learning_rate:.8f}, elapsed: {elapsed:.1f}s')

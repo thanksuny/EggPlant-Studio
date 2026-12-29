@@ -55,9 +55,13 @@ class SkipBatchSampler(Sampler):
 
 def init_model(config, tokenizer_path, weight_path=None):
     tokenizer = MiniMindTokenizer(tokenizer_path)
+    config.vocab_size = tokenizer.vocab_size
     model = MiniMindForCausalLM(config)
     if weight_path:
         weights = torch.load(weight_path, map_location='cpu')
+        embedding = weights.get('model.embed_tokens.weight')
+        if embedding is not None and embedding.shape[0] != tokenizer.vocab_size:
+            raise ValueError(f'Tokenizer vocabulary {tokenizer.vocab_size} does not match checkpoint vocabulary {embedding.shape[0]}')
         model.load_state_dict(weights, strict=True)
         del weights
     total = sum(parameter.numel() for parameter in model.parameters()) / 1e6
@@ -76,6 +80,9 @@ def build_checkpoint_state(config, model, optimizer, epoch, step, batch_size, da
         'step': step,
         'batch_size': batch_size,
         'samples_seen': step * batch_size,
+        'tokenizer_hash': dataset_manifest.get('tokenizer_sha256'),
+        'vocab_size': config.vocab_size,
+        'max_seq_len': dataset_manifest.get('max_length'),
         'dataset_manifest': dataset_manifest,
         'python_rng': random.getstate(),
         'torch_rng': torch.get_rng_state(),

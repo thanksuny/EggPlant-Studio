@@ -26,6 +26,10 @@ jobs:
       - name: Build desktop application
         run: npx tauri build --debug --no-bundle
         working-directory: app
+      - name: Test native agent defaults
+        run: cargo test --manifest-path agent/Cargo.toml
+      - name: Test resource controls UI
+        run: python tests/test_hardware_ui.py
       - name: Test native agent
         run: python tests/test_agent.py
         env:

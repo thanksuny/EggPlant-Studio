@@ -241,10 +241,19 @@ class MiniMindModel(nn.Module):
         self.register_buffer("freqs_cos", freqs_cos, persistent=False)
         self.register_buffer("freqs_sin", freqs_sin, persistent=False)
 
-    def forward(self, input_ids, attention_mask=None, past_key_values=None, use_cache=False, **kwargs):
+    def layer_count(self, loop_count=None):
+        loop_count = self.config.num_loops if loop_count is None else loop_count
+        if isinstance(loop_count, bool) or not isinstance(loop_count, int) or not 1 <= loop_count <= self.config.num_loops:
+            raise ValueError(f'loop_count must be an integer from 1 to {self.config.num_loops}')
+        return self.num_unique_layers * loop_count
+
+    def forward(self, input_ids, attention_mask=None, past_key_values=None, use_cache=False, loop_count=None, **kwargs):
+        active_layers = self.layer_count(loop_count)
         batch_size, seq_length = input_ids.shape
         if hasattr(past_key_values, 'layers'): past_key_values = None
-        past_key_values = past_key_values or [None] * self.num_hidden_layers
+        past_key_values = past_key_values or [None] * active_layers
+        if len(past_key_values) != active_layers:
+            raise ValueError(f'Expected {active_layers} KV cache layers, got {len(past_key_values)}')
         start_pos = past_key_values[0][0].shape[1] if past_key_values[0] is not None else 0
         hidden_states = self.dropout(self.embed_tokens(input_ids))
         # Recompute RoPE buffers lost during meta-device init (transformers>=5.x)
@@ -254,7 +263,7 @@ class MiniMindModel(nn.Module):
         position_embeddings = (self.freqs_cos[start_pos:start_pos + seq_length], self.freqs_sin[start_pos:start_pos + seq_length])
         presents = []
         aux_loss = hidden_states.new_zeros(1).squeeze()
-        for layer_idx in range(self.num_hidden_layers):
+        for layer_idx in range(active_layers):
             layer = self.layers[layer_idx % self.num_unique_layers]
             hidden_states, present = layer(
                 hidden_states,
@@ -291,14 +300,21 @@ class MiniMindForCausalLM(nn.Module):
     def post_init(self):
         self.apply(self._init_weights)
 
-    def forward(self, input_ids, attention_mask=None, past_key_values=None, use_cache=False, logits_to_keep=0, labels=None, **kwargs):
-        hidden_states, past_key_values, aux_loss = self.model(input_ids, attention_mask, past_key_values, use_cache, **kwargs)
+    def forward(self, input_ids, attention_mask=None, past_key_values=None, use_cache=False, logits_to_keep=0, labels=None, loop_count=None, sparse_loss=False, **kwargs):
+        hidden_states, past_key_values, aux_loss = self.model(input_ids, attention_mask, past_key_values, use_cache, loop_count, **kwargs)
         slice_indices = slice(-logits_to_keep, None) if isinstance(logits_to_keep, int) else logits_to_keep
-        logits = self.lm_head(hidden_states[:, slice_indices, :])
-        loss = None
-        if labels is not None:
-            x, y = logits[..., :-1, :].contiguous(), labels[..., 1:].contiguous()
-            loss = F.cross_entropy(x.view(-1, x.size(-1)), y.view(-1), ignore_index=-100)
+        if labels is not None and sparse_loss:
+            targets = labels[..., 1:].contiguous()
+            supervised = targets.ne(-100)
+            selected = hidden_states[..., :-1, :][supervised]
+            logits = self.lm_head(selected)
+            loss = F.cross_entropy(logits, targets[supervised]) if selected.shape[0] else hidden_states.sum() * 0.0
+        else:
+            logits = self.lm_head(hidden_states[:, slice_indices, :])
+            loss = None
+            if labels is not None:
+                x, y = logits[..., :-1, :].contiguous(), labels[..., 1:].contiguous()
+                loss = F.cross_entropy(x.view(-1, x.size(-1)), y.view(-1), ignore_index=-100)
         return MoeCausalLMOutputWithPast(loss=loss, aux_loss=aux_loss, logits=logits, past_key_values=past_key_values, hidden_states=hidden_states)
 
     # https://github.com/jingyaogong/minimind/discussions/611

@@ -24,6 +24,9 @@ button:disabled { opacity: .45; cursor: default; }
 .user { color: #fff; background: #454c41; margin-left: 20% !important; }
 .chat-form { display: flex; gap: 10px; }
 .chat-form input { flex: 1; }
-input { width: 100%; padding: 11px 13px; border: 1px solid #d5d5cf; border-radius: 8px; background: #fff; }
+input, select { width: 100%; padding: 11px 13px; border: 1px solid #d5d5cf; border-radius: 8px; background: #fff; }
 label { display: block; margin: 14px 0; }
 details { margin-top: 24px; }
+.resource-label output { float: right; color: #687361; }
+.resource-slider { padding: 0; accent-color: #687361; }
+.hardware { margin: 14px 0; color: #666; font-size: 13px; line-height: 1.8; white-space: pre-line; }
